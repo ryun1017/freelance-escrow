@@ -4,14 +4,12 @@ import {
   mockAgreements,
   type AgreementStatus,
 } from '../data/mockAgreements'
+import './Dashboard.css'
 
 type Filter = 'ALL' | AgreementStatus
 
 const filters: Filter[] = [
-  'ALL',
-  'ACTIVE',
-  'DISPUTED',
-  'COMPLETED',
+  'ALL', 'ACTIVE', 'DISPUTED', 'COMPLETED'
 ]
 
 function Dashboard() {
@@ -30,58 +28,93 @@ function Dashboard() {
   )
 
   return (
-    <section style={{ marginTop: 40, textAlign: 'left' }}>
-      <h2>Dashboard</h2>
-
-      <div>
-        <p>Total Contracts: {mockAgreements.length}</p>
-        <p>Total Escrow: {totalEth.toFixed(2)} ETH</p>
-        <p>Released: {releasedEth.toFixed(2)} ETH</p>
+    <section className="dashboard">
+      <div className="dashboard-header">
+        <div>
+          <h2>Dashboard</h2>
+          <p>Overview of your freelance agreements</p>
+        </div>
+        <span className="demo-badge">DEMO DATA</span>
       </div>
 
-      <h2>My Agreements</h2>
+      <div className="stats-grid">
+        <div className="stat-card">
+          <p>Total Contracts</p>
+          <h3>{mockAgreements.length}</h3>
+        </div>
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {filters.map((status) => (
-          <button
-            key={status}
-            onClick={() => setFilter(status)}
-            style={{
-              fontWeight: filter === status ? 'bold' : 'normal',
-            }}
-          >
-            {status}
-          </button>
-        ))}
+        <div className="stat-card">
+          <p>Total Escrow</p>
+          <h3>{totalEth.toFixed(2)} ETH</h3>
+        </div>
+
+        <div className="stat-card">
+          <p>Total Released</p>
+          <h3>{releasedEth.toFixed(2)} ETH</h3>
+        </div>
       </div>
 
-      <div style={{ marginTop: 20 }}>
-        {agreements.map((agreement) => (
-          <article
-            key={agreement.id}
-            style={{
-              border: '1px solid #ccc',
-              borderRadius: 8,
-              padding: 16,
-              marginBottom: 12,
-            }}
-          >
-            <h3>{agreement.title}</h3>
-            <p>Status: {agreement.status}</p>
-            <p>Freelancer: {agreement.freelancer}</p>
-            <p>Escrow: {agreement.totalEth} ETH</p>
-            <p>Released: {agreement.releasedEth} ETH</p>
-            <p>
-              Milestones: {agreement.completedMilestones}
-              /{agreement.totalMilestones}
-            </p>
-            <progress
-              value={agreement.completedMilestones}
-              max={agreement.totalMilestones}
-              style={{ width: '100%' }}
-            />
-          </article>
-        ))}
+      <div className="agreements-section">
+        <div className="agreements-header">
+          <h2>My Agreements</h2>
+          <span>{agreements.length} contracts</span>
+        </div>
+
+        <div className="filter-bar">
+          {filters.map((status) => (
+            <button
+              type="button"
+              key={status}
+              className={filter === status ? 'filter-active' : ''}
+              aria-pressed={filter === status}
+              onClick={() => setFilter(status)}
+            >
+              {status}
+            </button>
+          ))}
+        </div>
+
+        <div className="agreement-grid">
+          {agreements.map((agreement) => (
+            <article className="agreement-card" key={agreement.id}>
+              <div className="agreement-title">
+                <h3>{agreement.title}</h3>
+                <span
+                  className={`status-badge status-${agreement.status.toLowerCase()}`}
+                >
+                  {agreement.status}
+                </span>
+              </div>
+
+              <p className="freelancer">
+                {agreement.freelancer}
+              </p>
+
+              <div className="agreement-detail">
+                <span>Escrow Amount</span>
+                <strong>{agreement.totalEth.toFixed(2)} ETH</strong>
+              </div>
+
+              <div className="agreement-detail">
+                <span>Released</span>
+                <strong>{agreement.releasedEth.toFixed(2)} ETH</strong>
+              </div>
+
+              <div className="milestone-header">
+                <span>Milestone Progress</span>
+                <strong>
+                  {agreement.completedMilestones}/{agreement.totalMilestones}
+                </strong>
+              </div>
+
+              <progress
+                value={agreement.completedMilestones}
+                max={agreement.totalMilestones}
+                aria-label={`${agreement.title} milestone progress`}
+              />
+            </article>
+          ))}
+        </div>
       </div>
     </section>
   )
