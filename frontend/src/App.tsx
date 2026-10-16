@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createWalletClient, custom } from 'viem'
 import 'viem/window'
 import './App.css'
@@ -10,11 +10,78 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => {
+    const provider = window.ethereum
+    if (!provider) return
+
+    let active = true
+
+    async function refreshWallet() {
+      if (!provider) return
+
+      try {
+        const accounts = await provider.request({
+          method: 'eth_accounts',
+        })
+
+        const chain = await provider.request({
+          method: 'eth_chainId',
+        })
+
+        if (!active) return
+
+        setAccount(accounts[0] ?? null)
+        setChainId(
+          accounts.length > 0
+            ? Number.parseInt(chain, 16)
+            : null
+        )
+      } catch {
+        if (active) {
+          setAccount(null)
+          setChainId(null)
+        }
+      }
+    }
+
+    function handleAccountsChanged(accounts: string[]) {
+      setAccount(accounts[0] ?? null)
+
+      if (accounts.length === 0) {
+        setChainId(null)
+      } else {
+        void refreshWallet()
+      }
+    }
+
+    function handleChainChanged(chain: string) {
+      setChainId(Number.parseInt(chain, 16))
+    }
+
+    function handleDisconnect() {
+      setAccount(null)
+      setChainId(null)
+    }
+
+    provider.on('accountsChanged', handleAccountsChanged)
+    provider.on('chainChanged', handleChainChanged)
+    provider.on('disconnect', handleDisconnect)
+
+    void refreshWallet()
+
+    return () => {
+      active = false
+      provider.removeListener('accountsChanged', handleAccountsChanged)
+      provider.removeListener('chainChanged', handleChainChanged)
+      provider.removeListener('disconnect', handleDisconnect)
+    }
+  }, [])
+
   async function connectWallet() {
     const provider = window.ethereum
 
     if (!provider) {
-      setError('MetaMask를 설치하고 페이지를 새로고침해 주세요.')
+      setError('MetaMask is not installed.')
       return
     }
 
@@ -22,23 +89,23 @@ function App() {
     setError('')
 
     try {
-      const walletClient = createWalletClient({
+      const client = createWalletClient({
         transport: custom(provider),
       })
 
-      const [address] = await walletClient.requestAddresses()
+      const [address] = await client.requestAddresses()
 
       if (!address) {
-        throw new Error('연결된 계정이 없습니다.')
+        throw new Error('No account selected.')
       }
 
-      const currentChainId = await walletClient.getChainId()
+      const currentChainId = await client.getChainId()
 
       setAccount(address)
       setChainId(currentChainId)
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : '지갑 연결 실패'
+        err instanceof Error ? err.message : 'Wallet connection failed'
       )
     } finally {
       setLoading(false)
@@ -46,15 +113,11 @@ function App() {
   }
 
   const networkName =
-    chainId === 31337
-      ? 'Anvil / Hardhat Local'
-      : chainId === 11155111
-        ? 'Sepolia Testnet'
-        : chainId === 1
-          ? 'Ethereum Mainnet'
-          : chainId === null
-            ? 'Not connected'
-            : `Unknown Network (${chainId})`
+    chainId === 31337 ? 'Anvil / Hardhat Local'
+    : chainId === 11155111 ? 'Sepolia Testnet'
+    : chainId === 1 ? 'Ethereum Mainnet'
+    : chainId === null ? 'Not connected'
+    : `Unknown Network (${chainId})`
 
   return (
     <main style={{ padding: '40px', maxWidth: '700px', margin: 'auto' }}>
@@ -62,11 +125,8 @@ function App() {
       <p>Decentralized Freelance Payment Platform</p>
 
       <button onClick={connectWallet} disabled={loading}>
-        {loading
-          ? 'Connecting...'
-          : account
-            ? 'Reconnect Wallet'
-            : 'Connect MetaMask'}
+        {loading ? 'Connecting...' :
+          account ? 'Reconnect Wallet' : 'Connect MetaMask'}
       </button>
 
       {account && (
