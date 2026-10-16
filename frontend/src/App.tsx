@@ -5,13 +5,18 @@ import 'viem/window'
 import './App.css'
 import Dashboard from './components/Dashboard'
 import CreateAgreement from './pages/CreateAgreement'
+import AgreementDetail from './pages/AgreementDetail'
 
 function App() {
   const [account, setAccount] = useState<string | null>(null)
   const [chainId, setChainId] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [page, setPage] = useState<'dashboard' | 'create'>('dashboard')
+  const [page, setPage] = useState<
+    'dashboard' | 'create' | 'detail'
+  >('dashboard')
+  const [selectedAgreementId, setSelectedAgreementId] =
+    useState<number | null>(null)
 
   useEffect(() => {
     const provider = window.ethereum
@@ -117,10 +122,10 @@ function App() {
 
   const networkName =
     chainId === 31337 ? 'Anvil / Hardhat Local'
-    : chainId === 11155111 ? 'Sepolia Testnet'
-    : chainId === 1 ? 'Ethereum Mainnet'
-    : chainId === null ? 'Not connected'
-    : `Unknown Network (${chainId})`
+      : chainId === 11155111 ? 'Sepolia Testnet'
+        : chainId === 1 ? 'Ethereum Mainnet'
+          : chainId === null ? 'Not connected'
+            : `Unknown Network (${chainId})`
 
   return (
     <main style={{ padding: '40px', maxWidth: '700px', margin: 'auto' }}>
@@ -146,38 +151,52 @@ function App() {
           {error}
         </p>
       )}
-    
-<nav
-  aria-label="Main navigation"
-  style={{
-    display: 'flex',
-    gap: '12px',
-    marginTop: '30px',
-    justifyContent: 'center',
-  }}
->
-  <button
-    type="button"
-    onClick={() => setPage('dashboard')}
-    aria-pressed={page === 'dashboard'}
-  >
-    Dashboard
-  </button>
 
-  <button
-    type="button"
-    onClick={() => setPage('create')}
-    aria-pressed={page === 'create'}
-  >
-    Create Agreement
-  </button>
-</nav>
+      <nav
+        aria-label="Main navigation"
+        style={{
+          display: 'flex',
+          gap: '12px',
+          marginTop: '30px',
+          justifyContent: 'center',
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setPage('dashboard')}
+          aria-pressed={page === 'dashboard'}
+        >
+          Dashboard
+        </button>
 
-{page === 'dashboard' ? (
-  <Dashboard />
-) : (
-  <CreateAgreement />
-)}
+        <button
+          type="button"
+          onClick={() => setPage('create')}
+          aria-pressed={page === 'create'}
+        >
+          Create Agreement
+        </button>
+      </nav>
+
+
+      {page === 'dashboard' && (
+        <Dashboard
+          onViewDetails={(agreementId) => {
+            setSelectedAgreementId(agreementId)
+            setPage('detail')
+          }}
+        />
+      )}
+
+      {page === 'create' && <CreateAgreement />}
+
+      {page === 'detail' && selectedAgreementId !== null && (
+        <AgreementDetail
+          agreementId={selectedAgreementId}
+          onBack={() => setPage('dashboard')}
+        />
+      )}
+
 
     </main>
   )

@@ -12,7 +12,11 @@ const filters: Filter[] = [
   'ALL', 'ACTIVE', 'DISPUTED', 'COMPLETED'
 ]
 
-function Dashboard() {
+interface DashboardProps {
+  onViewDetails: (agreementId: number) => void
+}
+
+function Dashboard({ onViewDetails }: DashboardProps) {
   const [filter, setFilter] = useState<Filter>('ALL')
 
   const agreements = mockAgreements.filter(
@@ -112,6 +116,16 @@ function Dashboard() {
                 max={agreement.totalMilestones}
                 aria-label={`${agreement.title} milestone progress`}
               />
+              
+                <button
+                type="button"
+                className="view-details-button"
+                onClick={() => onViewDetails(agreement.id)}
+                >
+                View Details
+                </button>
+
+              
             </article>
           ))}
         </div>

@@ -161,3 +161,22 @@
     align-items: flex-start;
   }
 }
+
+.view-details-button {
+  display: block;
+  width: 100%;
+  margin-top: 18px;
+  padding: 10px 16px;
+  background: #4f46e5;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-details-button:hover {
+  background: #4338ca;
+}
+
