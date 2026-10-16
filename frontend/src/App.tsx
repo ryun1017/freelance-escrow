@@ -4,12 +4,14 @@ import { createWalletClient, custom } from 'viem'
 import 'viem/window'
 import './App.css'
 import Dashboard from './components/Dashboard'
+import CreateAgreement from './pages/CreateAgreement'
 
 function App() {
   const [account, setAccount] = useState<string | null>(null)
   const [chainId, setChainId] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [page, setPage] = useState<'dashboard' | 'create'>('dashboard')
 
   useEffect(() => {
     const provider = window.ethereum
@@ -144,7 +146,39 @@ function App() {
           {error}
         </p>
       )}
-    <Dashboard />
+    
+<nav
+  aria-label="Main navigation"
+  style={{
+    display: 'flex',
+    gap: '12px',
+    marginTop: '30px',
+    justifyContent: 'center',
+  }}
+>
+  <button
+    type="button"
+    onClick={() => setPage('dashboard')}
+    aria-pressed={page === 'dashboard'}
+  >
+    Dashboard
+  </button>
+
+  <button
+    type="button"
+    onClick={() => setPage('create')}
+    aria-pressed={page === 'create'}
+  >
+    Create Agreement
+  </button>
+</nav>
+
+{page === 'dashboard' ? (
+  <Dashboard />
+) : (
+  <CreateAgreement />
+)}
+
     </main>
   )
 }
