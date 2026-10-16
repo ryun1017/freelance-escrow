@@ -1,6 +1,7 @@
 
 import { useState } from 'react'
 import { formatEther, isAddress, parseEther } from 'viem'
+import './CreateAgreement.css'
 
 interface MilestoneInput {
   id: number
@@ -97,7 +98,7 @@ function CreateAgreement() {
   }
 
   return (
-    <section style={{ marginTop: 40, textAlign: 'left' }}>
+    <section className="create-agreement">
       <h2>Create New Agreement</h2>
       <p>Create an escrow agreement with milestone payments.</p>
 
