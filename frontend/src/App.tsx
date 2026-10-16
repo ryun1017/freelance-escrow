@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { createWalletClient, custom } from 'viem'
 import 'viem/window'
 import './App.css'
+import Dashboard from './components/Dashboard'
 
 function App() {
   const [account, setAccount] = useState<string | null>(null)
@@ -143,6 +144,7 @@ function App() {
           {error}
         </p>
       )}
+    <Dashboard />
     </main>
   )
 }
