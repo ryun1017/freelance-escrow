@@ -128,15 +128,128 @@ contract FreelanceEscrow is ReentrancyGuard {
 
     // ===== SC-01: CREATE AGREEMENT =====
 
-    function createAgreement(
-        string calldata projectTitle,
-        address payable freelancer,
-        address arbiter,
-        string[] calldata milestoneTitles,
-        uint256[] calldata milestoneAmounts
-    ) external payable returns (uint256 agreementId) {
-        revert("TODO: SC-01");
+function createAgreement(
+    string calldata projectTitle,
+    address payable freelancer,
+    address arbiter,
+    string[] calldata milestoneTitles,
+    uint256[] calldata milestoneAmounts
+) external payable returns (uint256 agreementId) {
+
+    // 1. Validate addresses
+    if (freelancer == address(0) || arbiter == address(0)) {
+        revert InvalidAddress();
     }
+
+    if (
+        freelancer == msg.sender ||
+        arbiter == msg.sender ||
+        freelancer == arbiter
+    ) {
+        revert DuplicateRoles();
+    }
+
+    // 2. Validate milestone count
+    uint256 count = milestoneTitles.length;
+
+    if (
+        count == 0 ||
+        count > 20 ||
+        count != milestoneAmounts.length
+    ) {
+        revert InvalidMilestoneCount();
+    }
+
+    // 3. Validate project title
+    uint256 projectTitleLength = bytes(projectTitle).length;
+
+    if (projectTitleLength == 0) {
+        revert EmptyText();
+    }
+
+    if (projectTitleLength > 120) {
+        revert TextTooLong();
+    }
+
+    // 4. Validate milestones and calculate total
+    uint256 totalAmount = 0;
+
+    for (uint256 i = 0; i < count; ++i) {
+        uint256 titleLength = bytes(milestoneTitles[i]).length;
+
+        if (titleLength == 0) {
+            revert EmptyText();
+        }
+
+        if (titleLength > 100) {
+            revert TextTooLong();
+        }
+
+        uint256 amount = milestoneAmounts[i];
+
+        if (amount == 0) {
+            revert InvalidMilestoneAmount(i);
+        }
+
+        totalAmount += amount;
+    }
+
+    // 5. Validate ETH deposit
+    if (msg.value != totalAmount) {
+        revert DepositMismatch(totalAmount, msg.value);
+    }
+
+    // 6. Create Agreement
+    ++agreementCount;
+    agreementId = agreementCount;
+
+    Agreement storage agreement = agreements[agreementId];
+
+    agreement.id = agreementId;
+    agreement.projectTitle = projectTitle;
+    agreement.client = payable(msg.sender);
+    agreement.freelancer = freelancer;
+    agreement.arbiter = arbiter;
+    agreement.totalDeposited = msg.value;
+    agreement.totalReleased = 0;
+    agreement.totalRefunded = 0;
+    agreement.activeDisputeCount = 0;
+    agreement.state = ContractState.ACTIVE;
+
+    // 7. Create Milestones
+    Milestone[] storage milestones =
+        agreementMilestones[agreementId];
+
+    for (uint256 i = 0; i < count; ++i) {
+        milestones.push(
+            Milestone({
+                title: milestoneTitles[i],
+                amount: milestoneAmounts[i],
+                evidenceCID: "",
+                disputeReason: "",
+                state: MilestoneState.PENDING
+            })
+        );
+    }
+
+    // 8. Emit events
+    emit EscrowCreated(
+        agreementId,
+        msg.sender,
+        freelancer,
+        arbiter,
+        totalAmount
+    );
+
+    emit Deposited(
+        agreementId,
+        msg.sender,
+        msg.value
+    );
+
+    return agreementId;
+}
+
 
     // ===== SC-02: SUBMIT EVIDENCE =====
 
