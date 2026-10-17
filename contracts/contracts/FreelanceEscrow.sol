@@ -253,13 +253,71 @@ function createAgreement(
 
     // ===== SC-02: SUBMIT EVIDENCE =====
 
-    function submitMilestoneEvidence(
-        uint256 agreementId,
-        uint256 milestoneId,
-        string calldata cid
-    ) external {
-        revert("TODO: SC-02");
+
+function submitMilestoneEvidence(
+    uint256 agreementId,
+    uint256 milestoneId,
+    string calldata cid
+) external {
+    // 1. Validate Agreement ID
+    if (agreementId == 0 || agreementId > agreementCount) {
+        revert AgreementNotFound(agreementId);
     }
+
+    Agreement storage agreement = agreements[agreementId];
+
+    // 2. Only assigned Freelancer
+    if (msg.sender != agreement.freelancer) {
+        revert NotFreelancer(msg.sender);
+    }
+
+    // 3. Validate Agreement state
+    if (
+        agreement.state != ContractState.ACTIVE &&
+        agreement.state != ContractState.DISPUTED
+    ) {
+        revert InvalidAgreementState();
+    }
+
+    // 4. Validate Milestone ID
+    if (milestoneId >= agreementMilestones[agreementId].length) {
+        revert MilestoneNotFound(agreementId, milestoneId);
+    }
+
+    Milestone storage milestone =
+        agreementMilestones[agreementId][milestoneId];
+
+    // 5. Only PENDING or SUBMITTED milestones
+    if (
+        milestone.state != MilestoneState.PENDING &&
+        milestone.state != MilestoneState.SUBMITTED
+    ) {
+        revert InvalidMilestoneState();
+    }
+
+    // 6. Validate CID length
+    uint256 cidLength = bytes(cid).length;
+
+    if (cidLength == 0) {
+        revert EmptyText();
+    }
+
+    if (cidLength > 128) {
+        revert TextTooLong();
+    }
+
+    // 7. Save or replace evidence CID
+    milestone.evidenceCID = cid;
+    milestone.state = MilestoneState.SUBMITTED;
+
+    // 8. Emit event
+    emit MilestoneSubmitted(
+        agreementId,
+        milestoneId,
+        cid
+    );
+}
+
 
     // ===== SC-03: APPROVE & PAY =====
 

@@ -78,3 +78,105 @@ describe("FreelanceEscrow - SC-01", function () {
   });
 
 });
+
+
+describe("FreelanceEscrow - SC-02", function () {
+
+  async function deployAgreement() {
+    const [client, freelancer, arbiter, outsider] =
+      await ethers.getSigners();
+
+    const escrow =
+      await ethers.deployContract("FreelanceEscrow");
+
+    const tx = await escrow.connect(client).createAgreement(
+      "Website Project",
+      freelancer.address,
+      arbiter.address,
+      ["UI Design", "Implementation"],
+      [
+        ethers.parseEther("0.5"),
+        ethers.parseEther("1.0")
+      ],
+      { value: ethers.parseEther("1.5") }
+    );
+
+    await tx.wait();
+
+    return { escrow, client, freelancer, arbiter, outsider };
+  }
+
+  it("Should allow Freelancer to submit and resubmit CID", async function () {
+    const { escrow, freelancer } = await deployAgreement();
+
+    const cid1 = "test-cid-version-1";
+    const cid2 = "test-cid-version-2";
+
+    await expect(
+      escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, cid1)
+    ).to.emit(escrow, "MilestoneSubmitted")
+      .withArgs(1n, 0n, cid1);
+
+    await expect(
+      escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, cid2)
+    ).to.emit(escrow, "MilestoneSubmitted")
+      .withArgs(1n, 0n, cid2);
+  });
+
+  it("Should reject unauthorized submission", async function () {
+    const { escrow, client, outsider } = await deployAgreement();
+
+    await expect(
+      escrow.connect(client)
+        .submitMilestoneEvidence(1n, 0n, "test-cid")
+    ).to.be.revertedWithCustomError(
+      escrow, "NotFreelancer"
+    ).withArgs(client.address);
+
+    await expect(
+      escrow.connect(outsider)
+        .submitMilestoneEvidence(1n, 0n, "test-cid")
+    ).to.be.revertedWithCustomError(
+      escrow, "NotFreelancer"
+    ).withArgs(outsider.address);
+  });
+
+  it("Should reject empty or oversized CID", async function () {
+    const { escrow, freelancer } = await deployAgreement();
+
+    await expect(
+      escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, "")
+    ).to.be.revertedWithCustomError(
+      escrow, "EmptyText"
+    );
+
+    await expect(
+      escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, "x".repeat(129))
+    ).to.be.revertedWithCustomError(
+      escrow, "TextTooLong"
+    );
+  });
+
+  it("Should reject invalid Agreement or Milestone IDs", async function () {
+    const { escrow, freelancer } = await deployAgreement();
+
+    await expect(
+      escrow.connect(freelancer)
+        .submitMilestoneEvidence(999n, 0n, "test-cid")
+    ).to.be.revertedWithCustomError(
+      escrow, "AgreementNotFound"
+    ).withArgs(999n);
+
+    await expect(
+      escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 999n, "test-cid")
+    ).to.be.revertedWithCustomError(
+      escrow, "MilestoneNotFound"
+    ).withArgs(1n, 999n);
+  });
+
+});
