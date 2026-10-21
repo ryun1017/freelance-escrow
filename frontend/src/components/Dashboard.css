@@ -180,3 +180,8 @@
   background: #4338ca;
 }
 
+.status-cancelled {
+  background: #e5e7eb;
+  color: #374151;
+}
+

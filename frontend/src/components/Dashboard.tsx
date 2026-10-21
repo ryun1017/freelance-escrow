@@ -8,9 +8,15 @@ import './Dashboard.css'
 
 type Filter = 'ALL' | AgreementStatus
 
+
 const filters: Filter[] = [
-  'ALL', 'ACTIVE', 'DISPUTED', 'COMPLETED'
+  'ALL',
+  'ACTIVE',
+  'DISPUTED',
+  'COMPLETED',
+  'CANCELLED',
 ]
+
 
 interface DashboardProps {
   onViewDetails: (agreementId: number) => void
