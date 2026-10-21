@@ -1,143 +1,153 @@
 
 import { useState } from 'react'
 import {
-  mockAgreements,
-  type AgreementStatus,
+    mockAgreements,
+    type Agreement,
+    type AgreementStatus,
 } from '../data/mockAgreements'
+
 import './Dashboard.css'
 
 type Filter = 'ALL' | AgreementStatus
 
 
 const filters: Filter[] = [
-  'ALL',
-  'ACTIVE',
-  'DISPUTED',
-  'COMPLETED',
-  'CANCELLED',
+    'ALL',
+    'ACTIVE',
+    'DISPUTED',
+    'COMPLETED',
+    'CANCELLED',
 ]
 
-
 interface DashboardProps {
-  onViewDetails: (agreementId: number) => void
+    onViewDetails: (agreementId: number) => void
+    agreementData?: Agreement[]
 }
 
-function Dashboard({ onViewDetails }: DashboardProps) {
-  const [filter, setFilter] = useState<Filter>('ALL')
 
-  const agreements = mockAgreements.filter(
-    (item) => filter === 'ALL' || item.status === filter
-  )
+function Dashboard({
+    onViewDetails,
+    agreementData = mockAgreements,
+}: DashboardProps) {
+    const [filter, setFilter] = useState<Filter>('ALL')
 
-  const totalEth = mockAgreements.reduce(
-    (sum, item) => sum + item.totalEth, 0
-  )
 
-  const releasedEth = mockAgreements.reduce(
-    (sum, item) => sum + item.releasedEth, 0
-  )
+    const agreements = agreementData.filter(
+        (item) => filter === 'ALL' || item.status === filter
+    )
 
-  return (
-    <section className="dashboard">
-      <div className="dashboard-header">
-        <div>
-          <h2>Dashboard</h2>
-          <p>Overview of your freelance agreements</p>
-        </div>
-        <span className="demo-badge">DEMO DATA</span>
-      </div>
+    const totalEth = agreementData.reduce(
+        (sum, item) => sum + item.totalEth, 0
+    )
 
-      <div className="stats-grid">
-        <div className="stat-card">
-          <p>Total Contracts</p>
-          <h3>{mockAgreements.length}</h3>
-        </div>
+    const releasedEth = agreementData.reduce(
+        (sum, item) => sum + item.releasedEth, 0
+    )
 
-        <div className="stat-card">
-          <p>Total Escrow</p>
-          <h3>{totalEth.toFixed(2)} ETH</h3>
-        </div>
 
-        <div className="stat-card">
-          <p>Total Released</p>
-          <h3>{releasedEth.toFixed(2)} ETH</h3>
-        </div>
-      </div>
+    return (
+        <section className="dashboard">
+            <div className="dashboard-header">
+                <div>
+                    <h2>Dashboard</h2>
+                    <p>Overview of your freelance agreements</p>
+                </div>
+                <span className="demo-badge">DEMO DATA</span>
+            </div>
 
-      <div className="agreements-section">
-        <div className="agreements-header">
-          <h2>My Agreements</h2>
-          <span>{agreements.length} contracts</span>
-        </div>
+            <div className="stats-grid">
+                <div className="stat-card">
+                    <p>Total Contracts</p>
 
-        <div className="filter-bar">
-          {filters.map((status) => (
-            <button
-              type="button"
-              key={status}
-              className={filter === status ? 'filter-active' : ''}
-              aria-pressed={filter === status}
-              onClick={() => setFilter(status)}
-            >
-              {status}
-            </button>
-          ))}
-        </div>
+                    <h3>{agreementData.length}</h3>
 
-        <div className="agreement-grid">
-          {agreements.map((agreement) => (
-            <article className="agreement-card" key={agreement.id}>
-              <div className="agreement-title">
-                <h3>{agreement.title}</h3>
-                <span
-                  className={`status-badge status-${agreement.status.toLowerCase()}`}
-                >
-                  {agreement.status}
-                </span>
-              </div>
+                </div>
 
-              <p className="freelancer">
-                {agreement.freelancer}
-              </p>
+                <div className="stat-card">
+                    <p>Total Escrow</p>
+                    <h3>{totalEth.toFixed(2)} ETH</h3>
+                </div>
 
-              <div className="agreement-detail">
-                <span>Escrow Amount</span>
-                <strong>{agreement.totalEth.toFixed(2)} ETH</strong>
-              </div>
+                <div className="stat-card">
+                    <p>Total Released</p>
+                    <h3>{releasedEth.toFixed(2)} ETH</h3>
+                </div>
+            </div>
 
-              <div className="agreement-detail">
-                <span>Released</span>
-                <strong>{agreement.releasedEth.toFixed(2)} ETH</strong>
-              </div>
+            <div className="agreements-section">
+                <div className="agreements-header">
+                    <h2>My Agreements</h2>
+                    <span>{agreements.length} contracts</span>
+                </div>
 
-              <div className="milestone-header">
-                <span>Milestone Progress</span>
-                <strong>
-                  {agreement.completedMilestones}/{agreement.totalMilestones}
-                </strong>
-              </div>
+                <div className="filter-bar">
+                    {filters.map((status) => (
+                        <button
+                            type="button"
+                            key={status}
+                            className={filter === status ? 'filter-active' : ''}
+                            aria-pressed={filter === status}
+                            onClick={() => setFilter(status)}
+                        >
+                            {status}
+                        </button>
+                    ))}
+                </div>
 
-              <progress
-                value={agreement.completedMilestones}
-                max={agreement.totalMilestones}
-                aria-label={`${agreement.title} milestone progress`}
-              />
-              
-                <button
-                type="button"
-                className="view-details-button"
-                onClick={() => onViewDetails(agreement.id)}
-                >
-                View Details
-                </button>
+                <div className="agreement-grid">
+                    {agreements.map((agreement) => (
+                        <article className="agreement-card" key={agreement.id}>
+                            <div className="agreement-title">
+                                <h3>{agreement.title}</h3>
+                                <span
+                                    className={`status-badge status-${agreement.status.toLowerCase()}`}
+                                >
+                                    {agreement.status}
+                                </span>
+                            </div>
 
-              
-            </article>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
+                            <p className="freelancer">
+                                {agreement.freelancer}
+                            </p>
+
+                            <div className="agreement-detail">
+                                <span>Escrow Amount</span>
+                                <strong>{agreement.totalEth.toFixed(2)} ETH</strong>
+                            </div>
+
+                            <div className="agreement-detail">
+                                <span>Released</span>
+                                <strong>{agreement.releasedEth.toFixed(2)} ETH</strong>
+                            </div>
+
+                            <div className="milestone-header">
+                                <span>Milestone Progress</span>
+                                <strong>
+                                    {agreement.completedMilestones}/{agreement.totalMilestones}
+                                </strong>
+                            </div>
+
+                            <progress
+                                value={agreement.completedMilestones}
+                                max={agreement.totalMilestones}
+                                aria-label={`${agreement.title} milestone progress`}
+                            />
+
+                            <button
+                                type="button"
+                                className="view-details-button"
+                                onClick={() => onViewDetails(agreement.id)}
+                            >
+                                View Details
+                            </button>
+
+
+                        </article>
+                    ))}
+                </div>
+            </div>
+        </section>
+    )
 }
 
 export default Dashboard
