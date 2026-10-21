@@ -9,7 +9,14 @@ interface MilestoneInput {
   amount: string
 }
 
-function CreateAgreement() {
+
+interface CreateAgreementProps {
+  clientAddress: string | null
+}
+
+function CreateAgreement({
+  clientAddress,
+}: CreateAgreementProps) {
   const [projectTitle, setProjectTitle] = useState('')
   const [freelancer, setFreelancer] = useState('')
   const [arbiter, setArbiter] = useState('')
@@ -21,17 +28,37 @@ function CreateAgreement() {
   const [nextId, setNextId] = useState(2)
   const [message, setMessage] = useState('')
 
-  function addMilestone() {
-    setMilestones((prev) => [
-      ...prev,
-      { id: nextId, title: '', amount: '' },
-    ])
-    setNextId((prev) => prev + 1)
+  
+function addMilestone() {
+  if (milestones.length >= 20) {
+    setMessage('Maximum 20 milestones allowed.')
+    return
   }
 
-  function removeMilestone(id: number) {
-    setMilestones((prev) => prev.filter((item) => item.id !== id))
+  setMilestones((prev) => [
+    ...prev,
+    { id: nextId, title: '', amount: '' },
+  ])
+
+  setNextId((prev) => prev + 1)
+  setMessage('')
+}
+
+
+  
+function removeMilestone(id: number) {
+  if (milestones.length <= 1) {
+    setMessage('At least one milestone is required.')
+    return
   }
+
+  setMilestones((prev) =>
+    prev.filter((item) => item.id !== id)
+  )
+
+  setMessage('')
+}
+
 
   function updateMilestone(
     id: number,
@@ -64,15 +91,57 @@ function CreateAgreement() {
       return
     }
 
+    if (new TextEncoder().encode(projectTitle).length > 120) {
+    setMessage('Project title must be 120 bytes or less.')
+    return
+    }
+
+    
+    const invalidMilestoneTitle = milestones.some(
+    (milestone) =>
+        new TextEncoder().encode(milestone.title).length > 100
+    )
+
+    if (invalidMilestoneTitle) {
+    setMessage('Milestone title must be 100 bytes or less.')
+    return
+    }
+
+
     if (!isAddress(freelancer) || !isAddress(arbiter)) {
       setMessage('Please enter valid Ethereum wallet addresses.')
       return
     }
 
-    if (freelancer.toLowerCase() === arbiter.toLowerCase()) {
-      setMessage('Freelancer and Arbiter must be different.')
-      return
-    }
+    
+if (!clientAddress || !isAddress(clientAddress)) {
+  setMessage('Please connect your MetaMask wallet first.')
+  return
+}
+
+const clientLower = clientAddress.toLowerCase()
+const freelancerLower = freelancer.toLowerCase()
+const arbiterLower = arbiter.toLowerCase()
+
+const zeroAddress = '0x0000000000000000000000000000000000000000'
+
+if (
+  clientLower === zeroAddress ||
+  freelancerLower === zeroAddress ||
+  arbiterLower === zeroAddress
+) {
+  setMessage('Zero wallet addresses are not allowed.')
+  return
+}
+
+if (
+  clientLower === freelancerLower ||
+  clientLower === arbiterLower ||
+  freelancerLower === arbiterLower
+) {
+  setMessage('Client, Freelancer and Arbiter must have different wallet addresses.')
+  return
+}
 
     if (
       milestones.length === 0 ||

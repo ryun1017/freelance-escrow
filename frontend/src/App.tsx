@@ -188,7 +188,9 @@ function App() {
         />
       )}
 
-      {page === 'create' && <CreateAgreement />}
+      {page === 'create' && (
+        <CreateAgreement clientAddress={account} />
+      )}
 
       {page === 'detail' && selectedAgreementId !== null && (
         <AgreementDetail
