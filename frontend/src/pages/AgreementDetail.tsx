@@ -1,6 +1,10 @@
 
 import { mockAgreements } from '../data/mockAgreements'
 import { mockMilestones } from '../data/mockMilestones'
+import { useState } from 'react'
+import MilestoneActions, {
+  type DemoRole,
+} from '../components/MilestoneActions'
 
 interface AgreementDetailProps {
   agreementId: number
@@ -14,6 +18,7 @@ function AgreementDetail({
   const agreement = mockAgreements.find(
     (item) => item.id === agreementId
   )
+  const [role, setRole] = useState<DemoRole>('CLIENT')
 
   const milestones = mockMilestones.filter(
     (item) => item.agreementId === agreementId
@@ -39,6 +44,34 @@ function AgreementDetail({
       <p>Freelancer: {agreement.freelancer}</p>
       <p>Total Escrow: {agreement.totalEth.toFixed(2)} ETH</p>
       <p>Total Released: {agreement.releasedEth.toFixed(2)} ETH</p>
+
+      
+<div style={{ margin: '24px 0' }}>
+  <label htmlFor="demo-role">
+    Demo Role:
+  </label>
+
+  <select
+    id="demo-role"
+    value={role}
+    onChange={(e) => setRole(e.target.value as DemoRole)}
+    style={{
+      marginLeft: 12,
+      padding: '8px 12px',
+      borderRadius: 8,
+      border: '1px solid #cbd5e1',
+    }}
+  >
+        <option value="CLIENT">Client</option>
+        <option value="FREELANCER">Freelancer</option>
+        <option value="ARBITER">Arbiter</option>
+        <option value="VISITOR">Visitor</option>
+    </select>
+
+    <p style={{ fontSize: 12, color: '#64748b' }}>
+        Demo only. Roles are not verified on-chain.
+    </p>
+    </div>
 
       <h3>Milestones</h3>
 
@@ -66,6 +99,7 @@ function AgreementDetail({
                 Dispute Reason: {milestone.disputeReason}
               </p>
             )}
+            <MilestoneActions milestone={milestone} role={role} />
         </article>
       ))}
 
