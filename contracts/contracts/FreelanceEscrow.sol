@@ -321,12 +321,81 @@ function submitMilestoneEvidence(
 
     // ===== SC-03: APPROVE & PAY =====
 
-    function approveMilestone(
-        uint256 agreementId,
-        uint256 milestoneId
-    ) external nonReentrant {
-        revert("TODO: SC-03");
+
+function approveMilestone(
+    uint256 agreementId,
+    uint256 milestoneId
+) external nonReentrant {
+    // 1. Validate Agreement ID
+    if (agreementId == 0 || agreementId > agreementCount) {
+        revert AgreementNotFound(agreementId);
     }
+
+    Agreement storage agreement = agreements[agreementId];
+
+    // 2. Only Client can approve
+    if (msg.sender != agreement.client) {
+        revert NotClient(msg.sender);
+    }
+
+    // 3. Validate Agreement state
+    if (
+        agreement.state != ContractState.ACTIVE &&
+        agreement.state != ContractState.DISPUTED
+    ) {
+        revert InvalidAgreementState();
+    }
+
+    // 4. Validate Milestone ID
+    if (milestoneId >= agreementMilestones[agreementId].length) {
+        revert MilestoneNotFound(agreementId, milestoneId);
+    }
+
+    Milestone storage milestone =
+        agreementMilestones[agreementId][milestoneId];
+
+    // 5. Only SUBMITTED milestone can be approved
+    if (milestone.state != MilestoneState.SUBMITTED) {
+        revert InvalidMilestoneState();
+    }
+
+    uint256 amount = milestone.amount;
+
+    // 6. Check remaining escrow funds
+    uint256 settled =
+        agreement.totalReleased + agreement.totalRefunded;
+
+    if (
+        settled > agreement.totalDeposited ||
+        amount > agreement.totalDeposited - settled
+    ) {
+        revert InvalidAgreementState();
+    }
+
+    // 7. Effects: Update state and accounting
+    milestone.state = MilestoneState.PAID;
+    agreement.totalReleased += amount;
+
+    _refreshAgreementState(agreementId);
+
+    // 8. Interaction: Transfer ETH to Freelancer
+    (bool success, ) = agreement.freelancer.call{value: amount}("");
+
+    if (!success) {
+        revert TransferFailed();
+    }
+
+    // 9. Emit events
+    emit MilestoneApproved(agreementId, milestoneId);
+
+    emit PaymentReleased(
+        agreementId,
+        milestoneId,
+        agreement.freelancer,
+        amount
+    );
+}
+
 
     // ===== SC-04: RAISE DISPUTE =====
 
@@ -373,6 +442,37 @@ function submitMilestoneEvidence(
     {
         revert("TODO: SC-07");
     }
+
+
+function _refreshAgreementState(
+    uint256 agreementId
+) private {
+    Agreement storage agreement = agreements[agreementId];
+
+    Milestone[] storage milestones =
+        agreementMilestones[agreementId];
+
+    bool allSettled = true;
+
+    for (uint256 i = 0; i < milestones.length; ++i) {
+        if (
+            milestones[i].state != MilestoneState.PAID &&
+            milestones[i].state != MilestoneState.REFUNDED
+        ) {
+            allSettled = false;
+            break;
+        }
+    }
+
+    if (allSettled && agreement.activeDisputeCount == 0) {
+        agreement.state = ContractState.COMPLETED;
+    } else if (agreement.activeDisputeCount > 0) {
+        agreement.state = ContractState.DISPUTED;
+    } else {
+        agreement.state = ContractState.ACTIVE;
+    }
+}
+
 
     // ===== REJECT DIRECT ETH =====
 

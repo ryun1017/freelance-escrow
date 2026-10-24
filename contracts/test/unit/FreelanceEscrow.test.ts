@@ -180,3 +180,175 @@ describe("FreelanceEscrow - SC-02", function () {
   });
 
 });
+
+
+
+describe("FreelanceEscrow - SC-03", function () {
+  async function deployAgreement() {
+    const [client, freelancer, arbiter, outsider] =
+      await ethers.getSigners();
+
+    const escrow =
+      await ethers.deployContract("FreelanceEscrow");
+
+    const amount1 = ethers.parseEther("0.5");
+    const amount2 = ethers.parseEther("1.0");
+
+    await (
+      await escrow.connect(client).createAgreement(
+        "Website Project",
+        freelancer.address,
+        arbiter.address,
+        ["UI Design", "Implementation"],
+        [amount1, amount2],
+        { value: amount1 + amount2 }
+      )
+    ).wait();
+
+    return {
+      escrow, client, freelancer, arbiter,
+      outsider, amount1, amount2
+    };
+  }
+
+  it("Should approve and transfer exact ETH", async function () {
+    const {
+      escrow, client, freelancer, amount1, amount2
+    } = await deployAgreement();
+
+    await (
+      await escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, "cid-1")
+    ).wait();
+
+    const before = await ethers.provider.getBalance(
+      freelancer.address
+    );
+
+    await expect(
+      escrow.connect(client).approveMilestone(1n, 0n)
+    ).to.emit(escrow, "PaymentReleased")
+      .withArgs(1n, 0n, freelancer.address, amount1);
+
+    const after = await ethers.provider.getBalance(
+      freelancer.address
+    );
+
+    expect(after - before).to.equal(amount1);
+
+    const agreement = await escrow.agreements(1n);
+
+    expect(agreement.totalReleased).to.equal(amount1);
+    expect(agreement.state).to.equal(0n);
+
+    const balance = await ethers.provider.getBalance(
+      await escrow.getAddress()
+    );
+
+    expect(balance).to.equal(amount2);
+  });
+
+  it("Should complete Agreement when all milestones are paid", async function () {
+    const {
+      escrow, client, freelancer, amount1, amount2
+    } = await deployAgreement();
+
+    await (
+      await escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, "cid-1")
+    ).wait();
+
+    await (
+      await escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 1n, "cid-2")
+    ).wait();
+
+    await (
+      await escrow.connect(client)
+        .approveMilestone(1n, 0n)
+    ).wait();
+
+    await (
+      await escrow.connect(client)
+        .approveMilestone(1n, 1n)
+    ).wait();
+
+    const agreement = await escrow.agreements(1n);
+
+    expect(agreement.state).to.equal(2n);
+    expect(agreement.totalReleased).to.equal(
+      amount1 + amount2
+    );
+
+    expect(
+      await ethers.provider.getBalance(
+        await escrow.getAddress()
+      )
+    ).to.equal(0n);
+  });
+
+  it("Should reject unauthorized approval", async function () {
+    const { escrow, freelancer, outsider } =
+      await deployAgreement();
+
+    await (
+      await escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, "cid")
+    ).wait();
+
+    await expect(
+      escrow.connect(outsider).approveMilestone(1n, 0n)
+    ).to.be.revertedWithCustomError(
+      escrow, "NotClient"
+    ).withArgs(outsider.address);
+
+    await expect(
+      escrow.connect(freelancer).approveMilestone(1n, 0n)
+    ).to.be.revertedWithCustomError(
+      escrow, "NotClient"
+    ).withArgs(freelancer.address);
+  });
+
+  it("Should reject approval before submission and double payment", async function () {
+    const { escrow, client, freelancer } =
+      await deployAgreement();
+
+    await expect(
+      escrow.connect(client).approveMilestone(1n, 0n)
+    ).to.be.revertedWithCustomError(
+      escrow, "InvalidMilestoneState"
+    );
+
+    await (
+      await escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, "cid")
+    ).wait();
+
+    await (
+      await escrow.connect(client)
+        .approveMilestone(1n, 0n)
+    ).wait();
+
+    await expect(
+      escrow.connect(client).approveMilestone(1n, 0n)
+    ).to.be.revertedWithCustomError(
+      escrow, "InvalidMilestoneState"
+    );
+  });
+
+  it("Should reject invalid Agreement and Milestone IDs", async function () {
+    const { escrow, client } = await deployAgreement();
+
+    await expect(
+      escrow.connect(client).approveMilestone(0n, 0n)
+    ).to.be.revertedWithCustomError(
+      escrow, "AgreementNotFound"
+    ).withArgs(0n);
+
+    await expect(
+      escrow.connect(client).approveMilestone(1n, 99n)
+    ).to.be.revertedWithCustomError(
+      escrow, "MilestoneNotFound"
+    ).withArgs(1n, 99n);
+  });
+});
