@@ -1,0 +1,90 @@
+{
+  "chainId": 31337,
+  "contractAddress": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  "accounts": {
+    "client": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "freelancer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "arbiter": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+  },
+  "agreements": [
+    {
+      "id": 1,
+      "projectTitle": "Website Design",
+      "state": "COMPLETED",
+      "totalDepositedWei": "500000000000000000",
+      "totalReleasedWei": "500000000000000000",
+      "totalRefundedWei": "0",
+      "milestones": [
+        {
+          "id": 0,
+          "title": "UI Design",
+          "amountWei": "200000000000000000",
+          "state": "PAID",
+          "evidenceCID": "test-cid-website-0",
+          "disputeReason": ""
+        },
+        {
+          "id": 1,
+          "title": "Frontend Development",
+          "amountWei": "300000000000000000",
+          "state": "PAID",
+          "evidenceCID": "test-cid-website-1",
+          "disputeReason": ""
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "projectTitle": "Mobile App",
+      "state": "ACTIVE",
+      "totalDepositedWei": "600000000000000000",
+      "totalReleasedWei": "100000000000000000",
+      "totalRefundedWei": "0",
+      "milestones": [
+        {
+          "id": 0,
+          "title": "UI Design",
+          "amountWei": "100000000000000000",
+          "state": "PAID",
+          "evidenceCID": "test-cid-mobile-ui",
+          "disputeReason": ""
+        },
+        {
+          "id": 1,
+          "title": "API Integration",
+          "amountWei": "200000000000000000",
+          "state": "SUBMITTED",
+          "evidenceCID": "test-cid-mobile-api",
+          "disputeReason": ""
+        },
+        {
+          "id": 2,
+          "title": "Testing",
+          "amountWei": "300000000000000000",
+          "state": "PENDING",
+          "evidenceCID": "",
+          "disputeReason": ""
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "projectTitle": "Brand Package",
+      "state": "DISPUTED",
+      "totalDepositedWei": "400000000000000000",
+      "totalReleasedWei": "0",
+      "totalRefundedWei": "0",
+      "milestones": [
+        {
+          "id": 0,
+          "title": "Logo Design",
+          "amountWei": "400000000000000000",
+          "state": "DISPUTED",
+          "evidenceCID": "test-cid-brand-logo",
+          "disputeReason": "Logo requires revision"
+        }
+      ]
+    }
+  ],
+  "accountedLockedWei": "900000000000000000"
+}
