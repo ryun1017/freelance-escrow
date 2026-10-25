@@ -828,3 +828,142 @@ describe("FreelanceEscrow - SC-06", function () {
     }
   });
 });
+
+
+describe("FreelanceEscrow - SC-07", function () {
+  async function deployAgreement() {
+    const [client, freelancer, arbiter] =
+      await ethers.getSigners();
+
+    const escrow = await ethers.deployContract(
+      "FreelanceEscrow"
+    );
+
+    const amount1 = ethers.parseEther("0.5");
+    const amount2 = ethers.parseEther("1.0");
+
+    await (
+      await escrow.connect(client).createAgreement(
+        "Website Development",
+        freelancer.address,
+        arbiter.address,
+        ["UI Design", "Implementation"],
+        [amount1, amount2],
+        { value: amount1 + amount2 }
+      )
+    ).wait();
+
+    return {
+      escrow, client, freelancer, arbiter,
+      amount1, amount2
+    };
+  }
+
+  it("Should return Agreement with all Milestones", async function () {
+    const {
+      escrow, client, freelancer, amount1, amount2
+    } = await deployAgreement();
+
+    const [agreement, milestones] =
+      await escrow.getAgreement(1n);
+
+    expect(agreement.id).to.equal(1n);
+    expect(agreement.projectTitle).to.equal(
+      "Website Development"
+    );
+    expect(agreement.client).to.equal(client.address);
+    expect(agreement.freelancer).to.equal(
+      freelancer.address
+    );
+    expect(agreement.totalDeposited).to.equal(
+      amount1 + amount2
+    );
+    expect(agreement.state).to.equal(0n);
+
+    expect(milestones.length).to.equal(2);
+    expect(milestones[0].title).to.equal("UI Design");
+    expect(milestones[0].amount).to.equal(amount1);
+    expect(milestones[0].state).to.equal(0n);
+    expect(milestones[1].amount).to.equal(amount2);
+  });
+
+  it("Should return updated Milestone evidence and state", async function () {
+    const { escrow, freelancer } =
+      await deployAgreement();
+
+    await (
+      await escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, "test-cid-123")
+    ).wait();
+
+    const [, milestones] = await escrow.getAgreement(1n);
+
+    expect(milestones[0].evidenceCID).to.equal(
+      "test-cid-123"
+    );
+    expect(milestones[0].state).to.equal(1n);
+    expect(milestones[1].state).to.equal(0n);
+  });
+
+  it("Should reject invalid Agreement IDs", async function () {
+    const { escrow } = await deployAgreement();
+
+    for (const id of [0n, 999n]) {
+      await expect(
+        escrow.getAgreement(id)
+      ).to.be.revertedWithCustomError(
+        escrow, "AgreementNotFound"
+      ).withArgs(id);
+    }
+  });
+
+  it("Should return empty array when no Agreement exists", async function () {
+    const escrow = await ethers.deployContract(
+      "FreelanceEscrow"
+    );
+
+    const agreements = await escrow.getAllAgreements();
+
+    expect(agreements.length).to.equal(0);
+  });
+
+  it("Should return all Agreements including CANCELLED", async function () {
+    const {
+      escrow, client, freelancer, arbiter, amount1
+    } = await deployAgreement();
+
+    // Cancel Agreement 1
+    await (
+      await escrow.connect(client).cancelAndRefund(1n)
+    ).wait();
+
+    // Create Agreement 2
+    await (
+      await escrow.connect(client).createAgreement(
+        "Second Project",
+        freelancer.address,
+        arbiter.address,
+        ["Milestone A"],
+        [amount1],
+        { value: amount1 }
+      )
+    ).wait();
+
+    const results = await escrow.getAllAgreements();
+
+    expect(results.length).to.equal(2);
+
+    // Agreement 1 - CANCELLED
+    expect(results[0].agreement.id).to.equal(1n);
+    expect(results[0].agreement.state).to.equal(3n);
+    expect(results[0].milestones.length).to.equal(2);
+
+    // Agreement 2 - ACTIVE
+    expect(results[1].agreement.id).to.equal(2n);
+    expect(results[1].agreement.state).to.equal(0n);
+    expect(results[1].milestones.length).to.equal(1);
+    expect(results[1].milestones[0].amount).to.equal(
+      amount1
+    );
+  });
+});

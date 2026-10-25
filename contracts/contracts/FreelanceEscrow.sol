@@ -623,21 +623,50 @@ function cancelAndRefund(
 
     // ===== SC-07: VIEW FUNCTIONS =====
 
-    function getAgreement(
-        uint256 agreementId
-    ) external view returns (
-        Agreement memory agreement,
-        Milestone[] memory milestones
-    ) {
-        revert("TODO: SC-07");
+
+function getAgreement(
+    uint256 agreementId
+) external view returns (
+    Agreement memory agreement,
+    Milestone[] memory milestones
+) {
+    // Validate Agreement ID
+    if (agreementId == 0 || agreementId > agreementCount) {
+        revert AgreementNotFound(agreementId);
     }
 
-    function getAllAgreements()
-        external view
-        returns (AgreementView[] memory result)
-    {
-        revert("TODO: SC-07");
+    // Read Agreement
+    agreement = agreements[agreementId];
+
+    // Read all Milestones
+    milestones = agreementMilestones[agreementId];
+}
+
+
+
+function getAllAgreements()
+    external view
+    returns (AgreementView[] memory result)
+{
+    uint256 count = agreementCount;
+
+    // Allocate result array
+    result = new AgreementView[](count);
+
+    // Agreement IDs start from 1
+    for (uint256 i = 1; i <= count; ++i) {
+        Agreement memory agreement = agreements[i];
+
+        Milestone[] memory milestones =
+            agreementMilestones[i];
+
+        result[i - 1] = AgreementView({
+            agreement: agreement,
+            milestones: milestones
+        });
     }
+}
+
 
 
 function _refreshAgreementState(
