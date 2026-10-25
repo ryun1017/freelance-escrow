@@ -35,4 +35,20 @@ export default defineConfig({
       accounts: [configVariable("SEPOLIA_PRIVATE_KEY")],
     },
   },
+    test: {
+    solidity: {
+      profiles: {
+        default: {
+          fuzz: {
+            runs: 256,
+          },
+        },
+        final: {
+          fuzz: {
+            runs: 1000,
+          },
+        },
+      },
+    },
+  },
 });
