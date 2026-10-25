@@ -561,11 +561,65 @@ function resolveDispute(
 
     // ===== SC-06: CANCEL & REFUND =====
 
-    function cancelAndRefund(
-        uint256 agreementId
-    ) external nonReentrant {
-        revert("TODO: SC-06");
+
+function cancelAndRefund(
+    uint256 agreementId
+) external nonReentrant {
+    // 1. Validate Agreement ID
+    if (agreementId == 0 || agreementId > agreementCount) {
+        revert AgreementNotFound(agreementId);
     }
+
+    Agreement storage agreement = agreements[agreementId];
+
+    // 2. Only Client can cancel
+    if (msg.sender != agreement.client) {
+        revert NotClient(msg.sender);
+    }
+
+    // 3. Validate cancellation conditions
+    if (
+        agreement.state != ContractState.ACTIVE ||
+        agreement.totalReleased != 0 ||
+        agreement.totalRefunded != 0 ||
+        agreement.activeDisputeCount != 0
+    ) {
+        revert CancellationNotAllowed();
+    }
+
+    // 4. All milestones must be PENDING
+    Milestone[] storage milestones =
+        agreementMilestones[agreementId];
+
+    for (uint256 i = 0; i < milestones.length; ++i) {
+        if (milestones[i].state != MilestoneState.PENDING) {
+            revert CancellationNotAllowed();
+        }
+    }
+
+    // 5. Effects: update state and accounting
+    uint256 refundAmount = agreement.totalDeposited;
+
+    agreement.state = ContractState.CANCELLED;
+    agreement.totalRefunded = refundAmount;
+
+    // 6. Interaction: refund Client
+    (bool success, ) = agreement.client.call{
+        value: refundAmount
+    }("");
+
+    if (!success) {
+        revert TransferFailed();
+    }
+
+    // 7. Emit event
+    emit RefundClaimed(
+        agreementId,
+        agreement.client,
+        refundAmount
+    );
+}
+
 
     // ===== SC-07: VIEW FUNCTIONS =====
 

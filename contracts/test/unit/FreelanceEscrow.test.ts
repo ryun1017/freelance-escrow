@@ -659,3 +659,172 @@ describe("FreelanceEscrow - SC-04/SC-05", function () {
     expect(agreement.state).to.equal(2n);
   });
 });
+
+
+describe("FreelanceEscrow - SC-06", function () {
+  async function deployAgreement() {
+    const [client, freelancer, arbiter, outsider] =
+      await ethers.getSigners();
+
+    const escrow = await ethers.deployContract(
+      "FreelanceEscrow"
+    );
+
+    const amount1 = ethers.parseEther("0.5");
+    const amount2 = ethers.parseEther("1.0");
+    const total = amount1 + amount2;
+
+    await (
+      await escrow.connect(client).createAgreement(
+        "Cancellation Test Project",
+        freelancer.address,
+        arbiter.address,
+        ["Milestone 1", "Milestone 2"],
+        [amount1, amount2],
+        { value: total }
+      )
+    ).wait();
+
+    return {
+      escrow, client, freelancer, arbiter,
+      outsider, amount1, amount2, total
+    };
+  }
+
+  it("Should cancel and refund full deposit", async function () {
+    const { escrow, client, total } =
+      await deployAgreement();
+
+    const before = await ethers.provider.getBalance(
+      client.address
+    );
+
+    const tx = await escrow.connect(client)
+      .cancelAndRefund(1n);
+
+    await expect(tx)
+      .to.emit(escrow, "RefundClaimed")
+      .withArgs(1n, client.address, total);
+
+    const receipt = await tx.wait();
+
+    const gasCost =
+      receipt!.gasUsed * receipt!.gasPrice;
+
+    const after = await ethers.provider.getBalance(
+      client.address
+    );
+
+    expect(after + gasCost - before).to.equal(total);
+
+    const agreement = await escrow.agreements(1n);
+
+    expect(agreement.state).to.equal(3n);
+    expect(agreement.totalRefunded).to.equal(total);
+    expect(agreement.totalReleased).to.equal(0n);
+
+    expect(
+      await ethers.provider.getBalance(
+        await escrow.getAddress()
+      )
+    ).to.equal(0n);
+  });
+
+  it("Should reject cancellation by non-Client", async function () {
+    const { escrow, freelancer, outsider } =
+      await deployAgreement();
+
+    for (const actor of [freelancer, outsider]) {
+      await expect(
+        escrow.connect(actor).cancelAndRefund(1n)
+      ).to.be.revertedWithCustomError(
+        escrow, "NotClient"
+      ).withArgs(actor.address);
+    }
+  });
+
+  it("Should reject cancellation after submission", async function () {
+    const { escrow, client, freelancer } =
+      await deployAgreement();
+
+    await (
+      await escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, "cid")
+    ).wait();
+
+    await expect(
+      escrow.connect(client).cancelAndRefund(1n)
+    ).to.be.revertedWithCustomError(
+      escrow, "CancellationNotAllowed"
+    );
+  });
+
+  it("Should reject cancellation after payment", async function () {
+    const { escrow, client, freelancer } =
+      await deployAgreement();
+
+    await (
+      await escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, "cid")
+    ).wait();
+
+    await (
+      await escrow.connect(client)
+        .approveMilestone(1n, 0n)
+    ).wait();
+
+    await expect(
+      escrow.connect(client).cancelAndRefund(1n)
+    ).to.be.revertedWithCustomError(
+      escrow, "CancellationNotAllowed"
+    );
+  });
+
+  it("Should reject cancellation during dispute", async function () {
+    const { escrow, client, freelancer } =
+      await deployAgreement();
+
+    await (
+      await escrow.connect(freelancer)
+        .submitMilestoneEvidence(1n, 0n, "cid")
+    ).wait();
+
+    await (
+      await escrow.connect(client)
+        .raiseDispute(1n, 0n, "Work disputed")
+    ).wait();
+
+    await expect(
+      escrow.connect(client).cancelAndRefund(1n)
+    ).to.be.revertedWithCustomError(
+      escrow, "CancellationNotAllowed"
+    );
+  });
+
+  it("Should reject double cancellation", async function () {
+    const { escrow, client } = await deployAgreement();
+
+    await (
+      await escrow.connect(client)
+        .cancelAndRefund(1n)
+    ).wait();
+
+    await expect(
+      escrow.connect(client).cancelAndRefund(1n)
+    ).to.be.revertedWithCustomError(
+      escrow, "CancellationNotAllowed"
+    );
+  });
+
+  it("Should reject invalid Agreement IDs", async function () {
+    const { escrow, client } = await deployAgreement();
+
+    for (const id of [0n, 999n]) {
+      await expect(
+        escrow.connect(client).cancelAndRefund(id)
+      ).to.be.revertedWithCustomError(
+        escrow, "AgreementNotFound"
+      ).withArgs(id);
+    }
+  });
+});
