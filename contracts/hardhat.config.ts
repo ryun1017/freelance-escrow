@@ -42,10 +42,20 @@ export default defineConfig({
           fuzz: {
             runs: 256,
           },
+          invariant: {
+            runs: 32,
+            depth: 30,
+            failOnRevert: true,
+          },
         },
         final: {
           fuzz: {
             runs: 1000,
+          },
+          invariant: {
+            runs: 128,
+            depth: 60,
+            failOnRevert: true,
           },
         },
       },
