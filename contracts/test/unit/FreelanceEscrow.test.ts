@@ -352,3 +352,310 @@ describe("FreelanceEscrow - SC-03", function () {
     ).withArgs(1n, 99n);
   });
 });
+
+
+describe("FreelanceEscrow - SC-04/SC-05", function () {
+  async function deployAgreement() {
+    const [client, freelancer, arbiter, outsider] =
+      await ethers.getSigners();
+
+    const escrow = await ethers.deployContract(
+      "FreelanceEscrow"
+    );
+
+    const amount1 = ethers.parseEther("0.5");
+    const amount2 = ethers.parseEther("1.0");
+
+    await (
+      await escrow.connect(client).createAgreement(
+        "Dispute Test Project",
+        freelancer.address,
+        arbiter.address,
+        ["Milestone 1", "Milestone 2"],
+        [amount1, amount2],
+        { value: amount1 + amount2 }
+      )
+    ).wait();
+
+    return {
+      escrow, client, freelancer, arbiter,
+      outsider, amount1, amount2
+    };
+  }
+
+  async function submit(
+    escrow: any,
+    freelancer: any,
+    milestoneId: bigint
+  ) {
+    await (
+      await escrow.connect(freelancer)
+        .submitMilestoneEvidence(
+          1n, milestoneId, "test-cid"
+        )
+    ).wait();
+  }
+
+  it("Should allow Client to raise a dispute", async function () {
+    const { escrow, client, freelancer } =
+      await deployAgreement();
+
+    await submit(escrow, freelancer, 0n);
+
+    await expect(
+      escrow.connect(client).raiseDispute(
+        1n, 0n, "Work does not meet requirements"
+      )
+    ).to.emit(escrow, "DisputeRaised")
+      .withArgs(
+        1n, 0n, client.address,
+        "Work does not meet requirements"
+      );
+
+    const agreement = await escrow.agreements(1n);
+
+    expect(agreement.state).to.equal(1n);
+    expect(agreement.activeDisputeCount).to.equal(1n);
+  });
+
+  it("Should allow Freelancer but reject outsider", async function () {
+    const { escrow, freelancer, outsider } =
+      await deployAgreement();
+
+    await submit(escrow, freelancer, 0n);
+
+    await expect(
+      escrow.connect(outsider).raiseDispute(
+        1n, 0n, "Unauthorized"
+      )
+    ).to.be.revertedWithCustomError(
+      escrow, "NotParticipant"
+    ).withArgs(outsider.address);
+
+    await (
+      await escrow.connect(freelancer).raiseDispute(
+        1n, 0n, "Payment disagreement"
+      )
+    ).wait();
+
+    expect(
+      (await escrow.agreements(1n)).activeDisputeCount
+    ).to.equal(1n);
+  });
+
+  it("Should reject invalid disputes", async function () {
+    const { escrow, client, freelancer } =
+      await deployAgreement();
+
+    await expect(
+      escrow.connect(client).raiseDispute(
+        1n, 0n, "Not submitted"
+      )
+    ).to.be.revertedWithCustomError(
+      escrow, "InvalidMilestoneState"
+    );
+
+    await submit(escrow, freelancer, 0n);
+
+    await expect(
+      escrow.connect(client).raiseDispute(1n, 0n, "")
+    ).to.be.revertedWithCustomError(
+      escrow, "EmptyText"
+    );
+
+    await expect(
+      escrow.connect(client).raiseDispute(
+        1n, 0n, "x".repeat(501)
+      )
+    ).to.be.revertedWithCustomError(
+      escrow, "TextTooLong"
+    );
+
+    await expect(
+      escrow.connect(client).raiseDispute(
+        0n, 0n, "Invalid agreement"
+      )
+    ).to.be.revertedWithCustomError(
+      escrow, "AgreementNotFound"
+    );
+
+    await expect(
+      escrow.connect(client).raiseDispute(
+        1n, 99n, "Invalid milestone"
+      )
+    ).to.be.revertedWithCustomError(
+      escrow, "MilestoneNotFound"
+    );
+  });
+
+  it("Should allow other milestones during dispute", async function () {
+    const { escrow, client, freelancer, amount2 } =
+      await deployAgreement();
+
+    await submit(escrow, freelancer, 0n);
+
+    await (
+      await escrow.connect(client).raiseDispute(
+        1n, 0n, "Disputed work"
+      )
+    ).wait();
+
+    // Other milestone can still be submitted and paid
+    await submit(escrow, freelancer, 1n);
+
+    await (
+      await escrow.connect(client)
+        .approveMilestone(1n, 1n)
+    ).wait();
+
+    const agreement = await escrow.agreements(1n);
+
+    expect(agreement.totalReleased).to.equal(amount2);
+    expect(agreement.activeDisputeCount).to.equal(1n);
+    expect(agreement.state).to.equal(1n);
+  });
+
+  it("Should resolve dispute in favor of Freelancer", async function () {
+    const {
+      escrow, client, freelancer, arbiter,
+      amount1, amount2
+    } = await deployAgreement();
+
+    await submit(escrow, freelancer, 0n);
+    await submit(escrow, freelancer, 1n);
+
+    await (
+      await escrow.connect(client)
+        .approveMilestone(1n, 1n)
+    ).wait();
+
+    await (
+      await escrow.connect(client).raiseDispute(
+        1n, 0n, "Review required"
+      )
+    ).wait();
+
+    const before = await ethers.provider.getBalance(
+      freelancer.address
+    );
+
+    await expect(
+      escrow.connect(arbiter)
+        .resolveDispute(1n, 0n, true)
+    ).to.emit(escrow, "DisputeResolved")
+      .withArgs(
+        1n, 0n, freelancer.address, amount1
+      );
+
+    const after = await ethers.provider.getBalance(
+      freelancer.address
+    );
+
+    expect(after - before).to.equal(amount1);
+
+    const agreement = await escrow.agreements(1n);
+
+    expect(agreement.totalReleased).to.equal(
+      amount1 + amount2
+    );
+    expect(agreement.activeDisputeCount).to.equal(0n);
+    expect(agreement.state).to.equal(2n);
+  });
+
+  it("Should resolve dispute in favor of Client", async function () {
+    const {
+      escrow, client, freelancer, arbiter, amount1
+    } = await deployAgreement();
+
+    await submit(escrow, freelancer, 0n);
+
+    await (
+      await escrow.connect(client).raiseDispute(
+        1n, 0n, "Unsatisfactory delivery"
+      )
+    ).wait();
+
+    const before = await ethers.provider.getBalance(
+      client.address
+    );
+
+    await (
+      await escrow.connect(arbiter)
+        .resolveDispute(1n, 0n, false)
+    ).wait();
+
+    const after = await ethers.provider.getBalance(
+      client.address
+    );
+
+    expect(after - before).to.equal(amount1);
+
+    const agreement = await escrow.agreements(1n);
+
+    expect(agreement.totalRefunded).to.equal(amount1);
+    expect(agreement.activeDisputeCount).to.equal(0n);
+    expect(agreement.state).to.equal(0n);
+  });
+
+  it("Should handle multiple disputes and block repeat resolution", async function () {
+    const {
+      escrow, client, freelancer, arbiter,
+      outsider, amount1, amount2
+    } = await deployAgreement();
+
+    await submit(escrow, freelancer, 0n);
+    await submit(escrow, freelancer, 1n);
+
+    await (
+      await escrow.connect(client).raiseDispute(
+        1n, 0n, "Reason 1"
+      )
+    ).wait();
+
+    await (
+      await escrow.connect(freelancer).raiseDispute(
+        1n, 1n, "Reason 2"
+      )
+    ).wait();
+
+    expect(
+      (await escrow.agreements(1n)).activeDisputeCount
+    ).to.equal(2n);
+
+    await expect(
+      escrow.connect(outsider)
+        .resolveDispute(1n, 0n, true)
+    ).to.be.revertedWithCustomError(
+      escrow, "NotArbiter"
+    );
+
+    await (
+      await escrow.connect(arbiter)
+        .resolveDispute(1n, 0n, true)
+    ).wait();
+
+    let agreement = await escrow.agreements(1n);
+
+    expect(agreement.activeDisputeCount).to.equal(1n);
+    expect(agreement.state).to.equal(1n);
+
+    await expect(
+      escrow.connect(arbiter)
+        .resolveDispute(1n, 0n, true)
+    ).to.be.revertedWithCustomError(
+      escrow, "InvalidMilestoneState"
+    );
+
+    await (
+      await escrow.connect(arbiter)
+        .resolveDispute(1n, 1n, false)
+    ).wait();
+
+    agreement = await escrow.agreements(1n);
+
+    expect(agreement.activeDisputeCount).to.equal(0n);
+    expect(agreement.totalReleased).to.equal(amount1);
+    expect(agreement.totalRefunded).to.equal(amount2);
+    expect(agreement.state).to.equal(2n);
+  });
+});

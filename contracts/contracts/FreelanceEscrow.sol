@@ -399,23 +399,165 @@ function approveMilestone(
 
     // ===== SC-04: RAISE DISPUTE =====
 
-    function raiseDispute(
-        uint256 agreementId,
-        uint256 milestoneId,
-        string calldata reason
-    ) external {
-        revert("TODO: SC-04");
+
+function raiseDispute(
+    uint256 agreementId,
+    uint256 milestoneId,
+    string calldata reason
+) external {
+    // 1. Validate Agreement ID
+    if (agreementId == 0 || agreementId > agreementCount) {
+        revert AgreementNotFound(agreementId);
     }
+
+    Agreement storage agreement = agreements[agreementId];
+
+    // 2. Only Client or Freelancer
+    if (
+        msg.sender != agreement.client &&
+        msg.sender != agreement.freelancer
+    ) {
+        revert NotParticipant(msg.sender);
+    }
+
+    // 3. Validate Agreement state
+    if (
+        agreement.state != ContractState.ACTIVE &&
+        agreement.state != ContractState.DISPUTED
+    ) {
+        revert InvalidAgreementState();
+    }
+
+    // 4. Validate Milestone ID
+    if (milestoneId >= agreementMilestones[agreementId].length) {
+        revert MilestoneNotFound(agreementId, milestoneId);
+    }
+
+    Milestone storage milestone =
+        agreementMilestones[agreementId][milestoneId];
+
+    // 5. Only SUBMITTED milestones can be disputed
+    if (milestone.state != MilestoneState.SUBMITTED) {
+        revert InvalidMilestoneState();
+    }
+
+    // 6. Validate dispute reason
+    uint256 reasonLength = bytes(reason).length;
+
+    if (reasonLength == 0) {
+        revert EmptyText();
+    }
+
+    if (reasonLength > 500) {
+        revert TextTooLong();
+    }
+
+    // 7. Update state
+    milestone.disputeReason = reason;
+    milestone.state = MilestoneState.DISPUTED;
+
+    ++agreement.activeDisputeCount;
+    agreement.state = ContractState.DISPUTED;
+
+    // 8. Emit event
+    emit DisputeRaised(
+        agreementId,
+        milestoneId,
+        msg.sender,
+        reason
+    );
+}
+
 
     // ===== SC-05: RESOLVE DISPUTE =====
 
-    function resolveDispute(
-        uint256 agreementId,
-        uint256 milestoneId,
-        bool releaseToFreelancer
-    ) external nonReentrant {
-        revert("TODO: SC-05");
+
+function resolveDispute(
+    uint256 agreementId,
+    uint256 milestoneId,
+    bool releaseToFreelancer
+) external nonReentrant {
+    // 1. Validate Agreement ID
+    if (agreementId == 0 || agreementId > agreementCount) {
+        revert AgreementNotFound(agreementId);
     }
+
+    Agreement storage agreement = agreements[agreementId];
+
+    // 2. Only Arbiter can resolve
+    if (msg.sender != agreement.arbiter) {
+        revert NotArbiter(msg.sender);
+    }
+
+    // 3. Agreement must be DISPUTED
+    if (agreement.state != ContractState.DISPUTED) {
+        revert InvalidAgreementState();
+    }
+
+    // 4. Validate Milestone ID
+    if (milestoneId >= agreementMilestones[agreementId].length) {
+        revert MilestoneNotFound(agreementId, milestoneId);
+    }
+
+    Milestone storage milestone =
+        agreementMilestones[agreementId][milestoneId];
+
+    // 5. Validate Milestone state
+    if (milestone.state != MilestoneState.DISPUTED) {
+        revert InvalidMilestoneState();
+    }
+
+    if (agreement.activeDisputeCount == 0) {
+        revert InvalidAgreementState();
+    }
+
+    uint256 amount = milestone.amount;
+
+    // 6. Check remaining escrow funds
+    uint256 settled =
+        agreement.totalReleased + agreement.totalRefunded;
+
+    if (
+        settled > agreement.totalDeposited ||
+        amount > agreement.totalDeposited - settled
+    ) {
+        revert InvalidAgreementState();
+    }
+
+    // 7. Effects: update accounting and milestone
+    address payable recipient;
+
+    if (releaseToFreelancer) {
+        milestone.state = MilestoneState.PAID;
+        agreement.totalReleased += amount;
+        recipient = agreement.freelancer;
+    } else {
+        milestone.state = MilestoneState.REFUNDED;
+        agreement.totalRefunded += amount;
+        recipient = agreement.client;
+    }
+
+    --agreement.activeDisputeCount;
+
+    // 8. Refresh Agreement state
+    _refreshAgreementState(agreementId);
+
+    // 9. Interaction: transfer ETH
+    (bool success, ) = recipient.call{value: amount}("");
+
+    if (!success) {
+        revert TransferFailed();
+    }
+
+    // 10. Emit event
+    emit DisputeResolved(
+        agreementId,
+        milestoneId,
+        recipient,
+        amount
+    );
+}
+
 
     // ===== SC-06: CANCEL & REFUND =====
 
