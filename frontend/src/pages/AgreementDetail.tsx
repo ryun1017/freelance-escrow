@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import MilestoneActions, {
   type DemoRole,
 } from '../components/MilestoneActions'
+import { ESCROW_CHAIN_ID } from '../contracts/escrowConfig'
 import {
   fetchAgreementDetail,
   type OnChainAgreementDetail,
@@ -11,18 +12,21 @@ import {
 interface AgreementDetailProps {
   agreementId: number
   onBack: () => void
+  connectedAccount: string | null
+  connectedChainId: number | null
 }
 
 function AgreementDetail({
   agreementId,
   onBack,
+  connectedAccount,
+  connectedChainId,
 }: AgreementDetailProps) {
   const [agreement, setAgreement] =
     useState<OnChainAgreementDetail | null>(null)
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [role, setRole] = useState<DemoRole>('CLIENT')
 
   useEffect(() => {
     let active = true
@@ -60,6 +64,29 @@ function AgreementDetail({
     }
   }, [agreementId])
 
+  // Detect role using the connected MetaMask account
+  // and participant addresses from the smart contract.
+  const walletAddress =
+    connectedChainId === ESCROW_CHAIN_ID
+      ? connectedAccount?.toLowerCase()
+      : null
+
+  let role: DemoRole = 'VISITOR'
+
+  if (agreement && walletAddress) {
+    if (walletAddress === agreement.client.toLowerCase()) {
+      role = 'CLIENT'
+    } else if (
+      walletAddress === agreement.freelancer.toLowerCase()
+    ) {
+      role = 'FREELANCER'
+    } else if (
+      walletAddress === agreement.arbiter.toLowerCase()
+    ) {
+      role = 'ARBITER'
+    }
+  }
+
   return (
     <section style={{ marginTop: 40, textAlign: 'left' }}>
       <button type="button" onClick={onBack}>
@@ -90,22 +117,12 @@ function AgreementDetail({
 
           <h2>{agreement.title}</h2>
 
-          <p>
-            <strong>Status:</strong> {agreement.status}
-          </p>
+          <p><strong>Status:</strong> {agreement.status}</p>
 
           <div style={{ overflowWrap: 'anywhere' }}>
-            <p>
-              <strong>Client:</strong> {agreement.client}
-            </p>
-
-            <p>
-              <strong>Freelancer:</strong> {agreement.freelancer}
-            </p>
-
-            <p>
-              <strong>Arbiter:</strong> {agreement.arbiter}
-            </p>
+            <p><strong>Client:</strong> {agreement.client}</p>
+            <p><strong>Freelancer:</strong> {agreement.freelancer}</p>
+            <p><strong>Arbiter:</strong> {agreement.arbiter}</p>
           </div>
 
           <h3>Payment Information</h3>
@@ -126,32 +143,18 @@ function AgreementDetail({
           </p>
 
           <div style={{ margin: '24px 0' }}>
-            <label htmlFor="demo-role">
-              Demo Role:
-            </label>
-
-            <select
-              id="demo-role"
-              value={role}
-              onChange={(e) =>
-                setRole(e.target.value as DemoRole)
-              }
-              style={{
-                marginLeft: 12,
-                padding: '8px 12px',
-                borderRadius: 8,
-                border: '1px solid #cbd5e1',
-              }}
-            >
-              <option value="CLIENT">Client</option>
-              <option value="FREELANCER">Freelancer</option>
-              <option value="ARBITER">Arbiter</option>
-              <option value="VISITOR">Visitor</option>
-            </select>
+            <p>
+              <strong>Connected Wallet Role:</strong> {role}
+            </p>
 
             <p style={{ fontSize: 12, color: '#64748b' }}>
-              Demo role selection only.
-              Actual wallet roles are not verified here.
+              {!connectedAccount
+                ? 'Connect MetaMask to identify your role.'
+                : connectedChainId !== ESCROW_CHAIN_ID
+                  ? 'Switch MetaMask to Hardhat Local (31337).'
+                  : role === 'VISITOR'
+                    ? 'Connected wallet is not a participant in this agreement.'
+                    : 'Role detected from the connected wallet address and on-chain agreement.'}
             </p>
           </div>
 

@@ -276,11 +276,12 @@ function App() {
       {page === 'create' && (
         <CreateAgreement clientAddress={account} />
       )}
-
       
       {page === 'detail' && selectedAgreementId !== null && (
         <AgreementDetail
           agreementId={selectedAgreementId}
+          connectedAccount={account}
+          connectedChainId={chainId}
           onBack={() => setPage('dashboard')}
         />
       )}
