@@ -8,6 +8,8 @@ import {
   fetchAgreementDetail,
   type OnChainAgreementDetail,
 } from '../contracts/escrowDetailAdapter'
+import EvidenceSubmission from '../components/EvidenceSubmission'
+
 
 interface AgreementDetailProps {
   agreementId: number
@@ -84,6 +86,23 @@ function AgreementDetail({
       walletAddress === agreement.arbiter.toLowerCase()
     ) {
       role = 'ARBITER'
+    }
+  }
+
+  
+  async function refreshAgreementAfterEvidence() {
+    try {
+      const updatedAgreement =
+        await fetchAgreementDetail(agreementId)
+
+      setAgreement(updatedAgreement)
+      setError('')
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to refresh Agreement Detail.'
+      )
     }
   }
 
@@ -198,10 +217,23 @@ function AgreementDetail({
                 </p>
               )}
 
-              <MilestoneActions
-                milestone={milestone}
-                role={role}
-              />
+              {role === 'FREELANCER' &&
+              (milestone.status === 'PENDING' ||
+                milestone.status === 'SUBMITTED') ? (
+                <EvidenceSubmission
+                  agreementId={agreement.id}
+                  milestoneId={milestone.id}
+                  onSubmitted={() => {
+                    void refreshAgreementAfterEvidence()
+                  }}
+                />
+              ) : (
+                <MilestoneActions
+                  milestone={milestone}
+                  role={role}
+                />
+              )}
+
             </article>
           ))}
 
@@ -210,9 +242,9 @@ function AgreementDetail({
           )}
 
           <p style={{ color: '#64748b', fontSize: 12 }}>
-            Agreement and Milestone data are read from the
-            blockchain. Action buttons are demo only;
-            no transactions are sent.
+            Agreement and Milestone data are read from the blockchain.
+            Evidence submission sends a real transaction on Hardhat Local.
+            Other action buttons remain demo only.
           </p>
         </>
       )}
