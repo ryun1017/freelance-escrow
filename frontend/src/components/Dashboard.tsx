@@ -52,7 +52,7 @@ function Dashboard({
                     <h2>Dashboard</h2>
                     <p>Overview of your freelance agreements</p>
                 </div>
-                <span className="demo-badge">DEMO DATA</span>
+                <span className="demo-badge">ON-CHAIN DATA</span>
             </div>
 
             <div className="stats-grid">

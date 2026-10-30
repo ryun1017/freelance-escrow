@@ -1,0 +1,846 @@
+[
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "AgreementNotFound",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "CancellationNotAllowed",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "expected",
+                           "type":  "uint256"
+                       },
+                       {
+                           "internalType":  "uint256",
+                           "name":  "received",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "DepositMismatch",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "DirectETHNotAccepted",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "DuplicateRoles",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "EmptyText",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "InvalidAddress",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "InvalidAgreementState",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "InvalidMilestoneAmount",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "InvalidMilestoneCount",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "InvalidMilestoneState",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "MilestoneNotFound",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "address",
+                           "name":  "caller",
+                           "type":  "address"
+                       }
+                   ],
+        "name":  "NotArbiter",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "address",
+                           "name":  "caller",
+                           "type":  "address"
+                       }
+                   ],
+        "name":  "NotClient",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "address",
+                           "name":  "caller",
+                           "type":  "address"
+                       }
+                   ],
+        "name":  "NotFreelancer",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "address",
+                           "name":  "caller",
+                           "type":  "address"
+                       }
+                   ],
+        "name":  "NotParticipant",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "ReentrancyGuardReentrantCall",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "TextTooLong",
+        "type":  "error"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "TransferFailed",
+        "type":  "error"
+    },
+    {
+        "anonymous":  false,
+        "inputs":  [
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "address",
+                           "name":  "client",
+                           "type":  "address"
+                       },
+                       {
+                           "indexed":  false,
+                           "internalType":  "uint256",
+                           "name":  "amount",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "Deposited",
+        "type":  "event"
+    },
+    {
+        "anonymous":  false,
+        "inputs":  [
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "address",
+                           "name":  "raisedBy",
+                           "type":  "address"
+                       },
+                       {
+                           "indexed":  false,
+                           "internalType":  "string",
+                           "name":  "reason",
+                           "type":  "string"
+                       }
+                   ],
+        "name":  "DisputeRaised",
+        "type":  "event"
+    },
+    {
+        "anonymous":  false,
+        "inputs":  [
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "address",
+                           "name":  "winner",
+                           "type":  "address"
+                       },
+                       {
+                           "indexed":  false,
+                           "internalType":  "uint256",
+                           "name":  "amount",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "DisputeResolved",
+        "type":  "event"
+    },
+    {
+        "anonymous":  false,
+        "inputs":  [
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "address",
+                           "name":  "client",
+                           "type":  "address"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "address",
+                           "name":  "freelancer",
+                           "type":  "address"
+                       },
+                       {
+                           "indexed":  false,
+                           "internalType":  "address",
+                           "name":  "arbiter",
+                           "type":  "address"
+                       },
+                       {
+                           "indexed":  false,
+                           "internalType":  "uint256",
+                           "name":  "totalAmount",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "EscrowCreated",
+        "type":  "event"
+    },
+    {
+        "anonymous":  false,
+        "inputs":  [
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "MilestoneApproved",
+        "type":  "event"
+    },
+    {
+        "anonymous":  false,
+        "inputs":  [
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  false,
+                           "internalType":  "string",
+                           "name":  "cid",
+                           "type":  "string"
+                       }
+                   ],
+        "name":  "MilestoneSubmitted",
+        "type":  "event"
+    },
+    {
+        "anonymous":  false,
+        "inputs":  [
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "address",
+                           "name":  "freelancer",
+                           "type":  "address"
+                       },
+                       {
+                           "indexed":  false,
+                           "internalType":  "uint256",
+                           "name":  "amount",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "PaymentReleased",
+        "type":  "event"
+    },
+    {
+        "anonymous":  false,
+        "inputs":  [
+                       {
+                           "indexed":  true,
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "indexed":  true,
+                           "internalType":  "address",
+                           "name":  "client",
+                           "type":  "address"
+                       },
+                       {
+                           "indexed":  false,
+                           "internalType":  "uint256",
+                           "name":  "amount",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "RefundClaimed",
+        "type":  "event"
+    },
+    {
+        "stateMutability":  "payable",
+        "type":  "fallback"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "agreementCount",
+        "outputs":  [
+                        {
+                            "internalType":  "uint256",
+                            "name":  "",
+                            "type":  "uint256"
+                        }
+                    ],
+        "stateMutability":  "view",
+        "type":  "function"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "agreements",
+        "outputs":  [
+                        {
+                            "internalType":  "uint256",
+                            "name":  "id",
+                            "type":  "uint256"
+                        },
+                        {
+                            "internalType":  "string",
+                            "name":  "projectTitle",
+                            "type":  "string"
+                        },
+                        {
+                            "internalType":  "address payable",
+                            "name":  "client",
+                            "type":  "address"
+                        },
+                        {
+                            "internalType":  "address payable",
+                            "name":  "freelancer",
+                            "type":  "address"
+                        },
+                        {
+                            "internalType":  "address",
+                            "name":  "arbiter",
+                            "type":  "address"
+                        },
+                        {
+                            "internalType":  "uint256",
+                            "name":  "totalDeposited",
+                            "type":  "uint256"
+                        },
+                        {
+                            "internalType":  "uint256",
+                            "name":  "totalReleased",
+                            "type":  "uint256"
+                        },
+                        {
+                            "internalType":  "uint256",
+                            "name":  "totalRefunded",
+                            "type":  "uint256"
+                        },
+                        {
+                            "internalType":  "uint256",
+                            "name":  "activeDisputeCount",
+                            "type":  "uint256"
+                        },
+                        {
+                            "internalType":  "enum FreelanceEscrow.ContractState",
+                            "name":  "state",
+                            "type":  "uint8"
+                        }
+                    ],
+        "stateMutability":  "view",
+        "type":  "function"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "approveMilestone",
+        "outputs":  [
+
+                    ],
+        "stateMutability":  "nonpayable",
+        "type":  "function"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "cancelAndRefund",
+        "outputs":  [
+
+                    ],
+        "stateMutability":  "nonpayable",
+        "type":  "function"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "string",
+                           "name":  "projectTitle",
+                           "type":  "string"
+                       },
+                       {
+                           "internalType":  "address payable",
+                           "name":  "freelancer",
+                           "type":  "address"
+                       },
+                       {
+                           "internalType":  "address",
+                           "name":  "arbiter",
+                           "type":  "address"
+                       },
+                       {
+                           "internalType":  "string[]",
+                           "name":  "milestoneTitles",
+                           "type":  "string[]"
+                       },
+                       {
+                           "internalType":  "uint256[]",
+                           "name":  "milestoneAmounts",
+                           "type":  "uint256[]"
+                       }
+                   ],
+        "name":  "createAgreement",
+        "outputs":  [
+                        {
+                            "internalType":  "uint256",
+                            "name":  "agreementId",
+                            "type":  "uint256"
+                        }
+                    ],
+        "stateMutability":  "payable",
+        "type":  "function"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       }
+                   ],
+        "name":  "getAgreement",
+        "outputs":  [
+                        {
+                            "components":  [
+                                               {
+                                                   "internalType":  "uint256",
+                                                   "name":  "id",
+                                                   "type":  "uint256"
+                                               },
+                                               {
+                                                   "internalType":  "string",
+                                                   "name":  "projectTitle",
+                                                   "type":  "string"
+                                               },
+                                               {
+                                                   "internalType":  "address payable",
+                                                   "name":  "client",
+                                                   "type":  "address"
+                                               },
+                                               {
+                                                   "internalType":  "address payable",
+                                                   "name":  "freelancer",
+                                                   "type":  "address"
+                                               },
+                                               {
+                                                   "internalType":  "address",
+                                                   "name":  "arbiter",
+                                                   "type":  "address"
+                                               },
+                                               {
+                                                   "internalType":  "uint256",
+                                                   "name":  "totalDeposited",
+                                                   "type":  "uint256"
+                                               },
+                                               {
+                                                   "internalType":  "uint256",
+                                                   "name":  "totalReleased",
+                                                   "type":  "uint256"
+                                               },
+                                               {
+                                                   "internalType":  "uint256",
+                                                   "name":  "totalRefunded",
+                                                   "type":  "uint256"
+                                               },
+                                               {
+                                                   "internalType":  "uint256",
+                                                   "name":  "activeDisputeCount",
+                                                   "type":  "uint256"
+                                               },
+                                               {
+                                                   "internalType":  "enum FreelanceEscrow.ContractState",
+                                                   "name":  "state",
+                                                   "type":  "uint8"
+                                               }
+                                           ],
+                            "internalType":  "struct FreelanceEscrow.Agreement",
+                            "name":  "agreement",
+                            "type":  "tuple"
+                        },
+                        {
+                            "components":  [
+                                               {
+                                                   "internalType":  "string",
+                                                   "name":  "title",
+                                                   "type":  "string"
+                                               },
+                                               {
+                                                   "internalType":  "uint256",
+                                                   "name":  "amount",
+                                                   "type":  "uint256"
+                                               },
+                                               {
+                                                   "internalType":  "string",
+                                                   "name":  "evidenceCID",
+                                                   "type":  "string"
+                                               },
+                                               {
+                                                   "internalType":  "string",
+                                                   "name":  "disputeReason",
+                                                   "type":  "string"
+                                               },
+                                               {
+                                                   "internalType":  "enum FreelanceEscrow.MilestoneState",
+                                                   "name":  "state",
+                                                   "type":  "uint8"
+                                               }
+                                           ],
+                            "internalType":  "struct FreelanceEscrow.Milestone[]",
+                            "name":  "milestones",
+                            "type":  "tuple[]"
+                        }
+                    ],
+        "stateMutability":  "view",
+        "type":  "function"
+    },
+    {
+        "inputs":  [
+
+                   ],
+        "name":  "getAllAgreements",
+        "outputs":  [
+                        {
+                            "components":  [
+                                               {
+                                                   "components":  [
+                                                                      {
+                                                                          "internalType":  "uint256",
+                                                                          "name":  "id",
+                                                                          "type":  "uint256"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "string",
+                                                                          "name":  "projectTitle",
+                                                                          "type":  "string"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "address payable",
+                                                                          "name":  "client",
+                                                                          "type":  "address"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "address payable",
+                                                                          "name":  "freelancer",
+                                                                          "type":  "address"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "address",
+                                                                          "name":  "arbiter",
+                                                                          "type":  "address"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "uint256",
+                                                                          "name":  "totalDeposited",
+                                                                          "type":  "uint256"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "uint256",
+                                                                          "name":  "totalReleased",
+                                                                          "type":  "uint256"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "uint256",
+                                                                          "name":  "totalRefunded",
+                                                                          "type":  "uint256"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "uint256",
+                                                                          "name":  "activeDisputeCount",
+                                                                          "type":  "uint256"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "enum FreelanceEscrow.ContractState",
+                                                                          "name":  "state",
+                                                                          "type":  "uint8"
+                                                                      }
+                                                                  ],
+                                                   "internalType":  "struct FreelanceEscrow.Agreement",
+                                                   "name":  "agreement",
+                                                   "type":  "tuple"
+                                               },
+                                               {
+                                                   "components":  [
+                                                                      {
+                                                                          "internalType":  "string",
+                                                                          "name":  "title",
+                                                                          "type":  "string"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "uint256",
+                                                                          "name":  "amount",
+                                                                          "type":  "uint256"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "string",
+                                                                          "name":  "evidenceCID",
+                                                                          "type":  "string"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "string",
+                                                                          "name":  "disputeReason",
+                                                                          "type":  "string"
+                                                                      },
+                                                                      {
+                                                                          "internalType":  "enum FreelanceEscrow.MilestoneState",
+                                                                          "name":  "state",
+                                                                          "type":  "uint8"
+                                                                      }
+                                                                  ],
+                                                   "internalType":  "struct FreelanceEscrow.Milestone[]",
+                                                   "name":  "milestones",
+                                                   "type":  "tuple[]"
+                                               }
+                                           ],
+                            "internalType":  "struct FreelanceEscrow.AgreementView[]",
+                            "name":  "result",
+                            "type":  "tuple[]"
+                        }
+                    ],
+        "stateMutability":  "view",
+        "type":  "function"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "internalType":  "string",
+                           "name":  "reason",
+                           "type":  "string"
+                       }
+                   ],
+        "name":  "raiseDispute",
+        "outputs":  [
+
+                    ],
+        "stateMutability":  "nonpayable",
+        "type":  "function"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "internalType":  "bool",
+                           "name":  "releaseToFreelancer",
+                           "type":  "bool"
+                       }
+                   ],
+        "name":  "resolveDispute",
+        "outputs":  [
+
+                    ],
+        "stateMutability":  "nonpayable",
+        "type":  "function"
+    },
+    {
+        "inputs":  [
+                       {
+                           "internalType":  "uint256",
+                           "name":  "agreementId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "internalType":  "uint256",
+                           "name":  "milestoneId",
+                           "type":  "uint256"
+                       },
+                       {
+                           "internalType":  "string",
+                           "name":  "cid",
+                           "type":  "string"
+                       }
+                   ],
+        "name":  "submitMilestoneEvidence",
+        "outputs":  [
+
+                    ],
+        "stateMutability":  "nonpayable",
+        "type":  "function"
+    },
+    {
+        "stateMutability":  "payable",
+        "type":  "receive"
+    }
+]

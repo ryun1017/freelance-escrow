@@ -1,5 +1,5 @@
 
 import type { Abi } from 'viem'
-import escrowAbiPreview from './escrowAbi.preview.json'
+import escrowAbiJson from './escrowAbi.json'
 
-export const escrowAbi = escrowAbiPreview as Abi
+export const escrowAbi = escrowAbiJson as Abi

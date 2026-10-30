@@ -5,19 +5,66 @@ import 'viem/window'
 import './App.css'
 import Dashboard from './components/Dashboard'
 import CreateAgreement from './pages/CreateAgreement'
-import AgreementDetail from './pages/AgreementDetail'
+import type { Agreement } from './data/mockAgreements'
+import { fetchDashboardAgreements } from './contracts/escrowAdapter'
 
 function App() {
   const [account, setAccount] = useState<string | null>(null)
   const [chainId, setChainId] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
   const [page, setPage] = useState<
     'dashboard' | 'create' | 'detail'
   >('dashboard')
+
   const [selectedAgreementId, setSelectedAgreementId] =
     useState<number | null>(null)
 
+  // On-chain Dashboard data
+  const [agreements, setAgreements] = useState<Agreement[] | null>(null)
+  const [agreementsLoading, setAgreementsLoading] = useState(true)
+  const [agreementsError, setAgreementsError] = useState('')
+  const [refreshCount, setRefreshCount] = useState(0)
+
+  // Read real agreements from Hardhat
+  useEffect(() => {
+    let active = true
+
+    async function loadAgreements() {
+      setAgreementsLoading(true)
+      setAgreementsError('')
+
+      try {
+        const data = await fetchDashboardAgreements()
+
+        if (active) {
+          setAgreements(data)
+        }
+      } catch (err) {
+        if (active) {
+          setAgreements(null)
+          setAgreementsError(
+            err instanceof Error
+              ? err.message
+              : 'Failed to load blockchain agreements.'
+          )
+        }
+      } finally {
+        if (active) {
+          setAgreementsLoading(false)
+        }
+      }
+    }
+
+    void loadAgreements()
+
+    return () => {
+      active = false
+    }
+  }, [refreshCount])
+
+  // MetaMask connection
   useEffect(() => {
     const provider = window.ethereum
     if (!provider) return
@@ -113,7 +160,9 @@ function App() {
       setChainId(currentChainId)
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Wallet connection failed'
+        err instanceof Error
+          ? err.message
+          : 'Wallet connection failed'
       )
     } finally {
       setLoading(false)
@@ -133,8 +182,11 @@ function App() {
       <p>Decentralized Freelance Payment Platform</p>
 
       <button onClick={connectWallet} disabled={loading}>
-        {loading ? 'Connecting...' :
-          account ? 'Reconnect Wallet' : 'Connect MetaMask'}
+        {loading
+          ? 'Connecting...'
+          : account
+            ? 'Reconnect Wallet'
+            : 'Connect MetaMask'}
       </button>
 
       {account && (
@@ -178,14 +230,46 @@ function App() {
         </button>
       </nav>
 
-
       {page === 'dashboard' && (
-        <Dashboard
-          onViewDetails={(agreementId) => {
-            setSelectedAgreementId(agreementId)
-            setPage('detail')
-          }}
-        />
+        <section>
+          <p style={{ marginTop: '24px', color: '#555' }}>
+            Live blockchain data — Hardhat Local (31337)
+          </p>
+
+          <button
+            type="button"
+            disabled={agreementsLoading}
+            onClick={() => setRefreshCount((count) => count + 1)}
+          >
+            {agreementsLoading
+              ? 'Loading...'
+              : 'Refresh Blockchain Data'}
+          </button>
+
+          {agreementsLoading && (
+            <p role="status">
+              Loading agreements from smart contract...
+            </p>
+          )}
+
+          {!agreementsLoading && agreementsError && (
+            <p role="alert" style={{ color: 'red' }}>
+              Blockchain error: {agreementsError}
+            </p>
+          )}
+
+          {!agreementsLoading &&
+            !agreementsError &&
+            agreements !== null && (
+              <Dashboard
+                agreementData={agreements}
+                onViewDetails={(agreementId) => {
+                  setSelectedAgreementId(agreementId)
+                  setPage('detail')
+                }}
+              />
+            )}
+        </section>
       )}
 
       {page === 'create' && (
@@ -193,13 +277,20 @@ function App() {
       )}
 
       {page === 'detail' && selectedAgreementId !== null && (
-        <AgreementDetail
-          agreementId={selectedAgreementId}
-          onBack={() => setPage('dashboard')}
-        />
+        <section style={{ marginTop: '30px' }}>
+          <h2>Agreement #{selectedAgreementId}</h2>
+          <p>
+            On-chain Agreement Detail integration is the next step.
+            No demo agreement details are shown here.
+          </p>
+          <button
+            type="button"
+            onClick={() => setPage('dashboard')}
+          >
+            Back to Dashboard
+          </button>
+        </section>
       )}
-
-
     </main>
   )
 }
