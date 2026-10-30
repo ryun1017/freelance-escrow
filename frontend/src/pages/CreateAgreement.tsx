@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import { formatEther, isAddress, parseEther } from 'viem'
 import './CreateAgreement.css'
+import { createEscrowAgreement } from '../contracts/escrowWrite'
+
 
 interface MilestoneInput {
   id: number
@@ -27,7 +29,8 @@ function CreateAgreement({
 
   const [nextId, setNextId] = useState(2)
   const [message, setMessage] = useState('')
-
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [transactionHash, setTransactionHash] = useState('')
   
 function addMilestone() {
   if (milestones.length >= 20) {
@@ -82,6 +85,42 @@ function removeMilestone(id: number) {
   } catch {
     totalWei = null
   }
+
+  
+async function submitAgreement() {
+  if (isSubmitting) return
+
+  setIsSubmitting(true)
+  setTransactionHash('')
+  setMessage('Preparing transaction. Please confirm in MetaMask.')
+
+  try {
+    const hash = await createEscrowAgreement({
+      clientAddress,
+      projectTitle,
+      freelancer,
+      arbiter,
+      milestones: milestones.map((item) => ({
+        title: item.title,
+        amount: item.amount,
+      })),
+    })
+
+    setTransactionHash(hash)
+    setMessage(
+      'Agreement created successfully on Hardhat Local! ' +
+      'Transaction confirmed.'
+    )
+  } catch (err) {
+    setMessage(
+      err instanceof Error
+        ? `Transaction failed: ${err.message}`
+        : 'Transaction failed.'
+    )
+  } finally {
+    setIsSubmitting(false)
+  }
+}
 
   function previewAgreement() {
     setMessage('')
@@ -244,12 +283,35 @@ if (
           ? 'Invalid amount'
           : `${formatEther(totalWei)} ETH`}
       </h3>
-
-      <button onClick={previewAgreement}>
+      
+      <button
+        type="button"
+        onClick={previewAgreement}
+        disabled={isSubmitting}
+      >
         Preview Agreement
       </button>
 
+      <button
+        type="button"
+        onClick={submitAgreement}
+        disabled={isSubmitting}
+        style={{ marginLeft: 12 }}
+      >
+        {isSubmitting
+          ? 'Processing Transaction...'
+          : 'Create On-Chain Agreement'}
+      </button>
+
       {message && <p role="status">{message}</p>}
+
+      {transactionHash && (
+        <p style={{ overflowWrap: 'anywhere' }}>
+          <strong>Transaction Hash:</strong>{' '}
+          {transactionHash}
+        </p>
+      )}
+
     </section>
   )
 }
