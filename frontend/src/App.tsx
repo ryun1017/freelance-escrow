@@ -5,6 +5,7 @@ import 'viem/window'
 import './App.css'
 import Dashboard from './components/Dashboard'
 import CreateAgreement from './pages/CreateAgreement'
+import AgreementDetail from './pages/AgreementDetail'
 import type { Agreement } from './data/mockAgreements'
 import { fetchDashboardAgreements } from './contracts/escrowAdapter'
 
@@ -276,20 +277,12 @@ function App() {
         <CreateAgreement clientAddress={account} />
       )}
 
+      
       {page === 'detail' && selectedAgreementId !== null && (
-        <section style={{ marginTop: '30px' }}>
-          <h2>Agreement #{selectedAgreementId}</h2>
-          <p>
-            On-chain Agreement Detail integration is the next step.
-            No demo agreement details are shown here.
-          </p>
-          <button
-            type="button"
-            onClick={() => setPage('dashboard')}
-          >
-            Back to Dashboard
-          </button>
-        </section>
+        <AgreementDetail
+          agreementId={selectedAgreementId}
+          onBack={() => setPage('dashboard')}
+        />
       )}
     </main>
   )
