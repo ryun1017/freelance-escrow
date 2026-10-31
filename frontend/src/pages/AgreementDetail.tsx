@@ -9,6 +9,8 @@ import {
   type OnChainAgreementDetail,
 } from '../contracts/escrowDetailAdapter'
 import EvidenceSubmission from '../components/EvidenceSubmission'
+import MilestoneApproval from '../components/MilestoneApproval'
+
 
 
 interface AgreementDetailProps {
@@ -227,6 +229,27 @@ function AgreementDetail({
                     void refreshAgreementAfterEvidence()
                   }}
                 />
+              ) : role === 'CLIENT' &&
+                milestone.status === 'SUBMITTED' ? (
+                <>
+                  <MilestoneApproval
+                    agreementId={agreement.id}
+                    milestoneId={milestone.id}
+                    onApproved={() => {
+                      void refreshAgreementAfterEvidence()
+                    }}
+                  />
+
+                  <div style={{ marginTop: 12 }}>
+                    <button
+                      type="button"
+                      disabled
+                      title="Dispute transaction is not integrated yet"
+                    >
+                      Raise Dispute (Demo)
+                    </button>
+                  </div>
+                </>
               ) : (
                 <MilestoneActions
                   milestone={milestone}
