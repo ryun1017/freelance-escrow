@@ -12,9 +12,7 @@ import EvidenceSubmission from '../components/EvidenceSubmission'
 import MilestoneApproval from '../components/MilestoneApproval'
 import DisputeSubmission from '../components/DisputeSubmission'
 import DisputeResolution from '../components/DisputeResolution'
-
-
-
+import AgreementCancellation from '../components/AgreementCancellation'
 
 
 interface AgreementDetailProps {
@@ -182,7 +180,24 @@ function AgreementDetail({
                     : 'Role detected from the connected wallet address and on-chain agreement.'}
             </p>
           </div>
-
+          
+          {role === 'CLIENT' &&
+            agreement.status === 'ACTIVE' &&
+            agreement.totalReleasedEth === '0' &&
+            agreement.totalRefundedEth === '0' &&
+            agreement.milestones.length > 0 &&
+            agreement.milestones.every(
+              (milestone) => milestone.status === 'PENDING'
+            ) && (
+              <AgreementCancellation
+                agreementId={agreement.id}
+                totalDepositedEth={agreement.totalDepositedEth}
+                onCancelled={() => {
+                  void refreshAgreementAfterEvidence()
+                }}
+              />
+            )}
+            
           <h3>Milestones ({agreement.milestones.length})</h3>
 
           {agreement.milestones.map((milestone) => (
@@ -264,7 +279,7 @@ function AgreementDetail({
                     }}
                   />
                 </>
-                
+
               ) : role === 'ARBITER' &&
                 milestone.status === 'DISPUTED' ? (
                 <DisputeResolution

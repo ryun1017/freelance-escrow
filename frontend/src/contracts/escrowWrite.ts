@@ -717,3 +717,112 @@ export async function resolveEscrowDispute(
   return hash
 }
 
+export async function cancelEscrowAgreement(
+  agreementId: number
+): Promise<Hash> {
+  // 1. Validate Agreement ID
+  if (!Number.isSafeInteger(agreementId) || agreementId < 1) {
+    throw new Error('Invalid Agreement ID.')
+  }
+
+  // 2. Check MetaMask and contract configuration
+  const provider = window.ethereum
+
+  if (!provider) {
+    throw new Error('MetaMask is not installed.')
+  }
+
+  if (!ESCROW_CONTRACT_ADDRESS) {
+    throw new Error('Escrow contract address is not configured.')
+  }
+
+  const walletClient = createWalletClient({
+    chain: escrowLocalChain,
+    transport: custom(provider),
+  })
+
+  const [account] = await walletClient.requestAddresses()
+
+  if (!account) {
+    throw new Error('Please connect your MetaMask wallet.')
+  }
+
+  // 3. Verify network
+  const walletChainId = await walletClient.getChainId()
+  const rpcChainId = await escrowPublicClient.getChainId()
+
+  if (
+    walletChainId !== ESCROW_CHAIN_ID ||
+    rpcChainId !== ESCROW_CHAIN_ID
+  ) {
+    throw new Error('Switch to Hardhat Local (31337).')
+  }
+
+  // 4. Verify contract deployment
+  const bytecode = await escrowPublicClient.getCode({
+    address: ESCROW_CONTRACT_ADDRESS,
+  })
+
+  if (!bytecode || bytecode === '0x') {
+    throw new Error('Escrow contract is not deployed.')
+  }
+
+  // 5. Read Agreement and verify Client
+  const result = await escrowPublicClient.readContract({
+    address: ESCROW_CONTRACT_ADDRESS,
+    abi: escrowAbi,
+    functionName: 'getAgreement',
+    args: [BigInt(agreementId)],
+  })
+
+  const [agreement] = result as unknown as [
+    {
+      client: string
+    },
+    unknown[]
+  ]
+
+  if (!agreement) {
+    throw new Error('Agreement not found.')
+  }
+
+  if (
+    account.toLowerCase() !==
+    agreement.client.toLowerCase()
+  ) {
+    throw new Error(
+      'Only the Agreement Client can cancel this agreement.'
+    )
+  }
+
+  // 6. Simulate the cancellation transaction
+  // The contract checks ACTIVE status, no prior
+  // payouts/refunds, no disputes, and PENDING milestones.
+  const { request } =
+    await escrowPublicClient.simulateContract({
+      address: ESCROW_CONTRACT_ADDRESS,
+      abi: escrowAbi,
+      functionName: 'cancelAndRefund',
+      args: [BigInt(agreementId)],
+      account,
+    })
+
+  // 7. Request MetaMask confirmation
+  const hash = await walletClient.writeContract(request)
+
+  // 8. Wait for transaction confirmation
+  const receipt =
+    await escrowPublicClient.waitForTransactionReceipt({
+      hash,
+    })
+
+  if (receipt.status !== 'success') {
+    throw new Error(
+      'Agreement cancellation transaction reverted.'
+    )
+  }
+
+  return hash
+}
+
+
