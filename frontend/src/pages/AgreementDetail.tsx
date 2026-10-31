@@ -10,6 +10,8 @@ import {
 } from '../contracts/escrowDetailAdapter'
 import EvidenceSubmission from '../components/EvidenceSubmission'
 import MilestoneApproval from '../components/MilestoneApproval'
+import DisputeSubmission from '../components/DisputeSubmission'
+
 
 
 
@@ -218,17 +220,29 @@ function AgreementDetail({
                   {milestone.disputeReason}
                 </p>
               )}
-
+              
               {role === 'FREELANCER' &&
               (milestone.status === 'PENDING' ||
                 milestone.status === 'SUBMITTED') ? (
-                <EvidenceSubmission
-                  agreementId={agreement.id}
-                  milestoneId={milestone.id}
-                  onSubmitted={() => {
-                    void refreshAgreementAfterEvidence()
-                  }}
-                />
+                <>
+                  <EvidenceSubmission
+                    agreementId={agreement.id}
+                    milestoneId={milestone.id}
+                    onSubmitted={() => {
+                      void refreshAgreementAfterEvidence()
+                    }}
+                  />
+
+                  {milestone.status === 'SUBMITTED' && (
+                    <DisputeSubmission
+                      agreementId={agreement.id}
+                      milestoneId={milestone.id}
+                      onDisputed={() => {
+                        void refreshAgreementAfterEvidence()
+                      }}
+                    />
+                  )}
+                </>
               ) : role === 'CLIENT' &&
                 milestone.status === 'SUBMITTED' ? (
                 <>
@@ -240,15 +254,13 @@ function AgreementDetail({
                     }}
                   />
 
-                  <div style={{ marginTop: 12 }}>
-                    <button
-                      type="button"
-                      disabled
-                      title="Dispute transaction is not integrated yet"
-                    >
-                      Raise Dispute (Demo)
-                    </button>
-                  </div>
+                  <DisputeSubmission
+                    agreementId={agreement.id}
+                    milestoneId={milestone.id}
+                    onDisputed={() => {
+                      void refreshAgreementAfterEvidence()
+                    }}
+                  />
                 </>
               ) : (
                 <MilestoneActions

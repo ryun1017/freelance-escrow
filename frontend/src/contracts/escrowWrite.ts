@@ -449,3 +449,155 @@ export async function approveEscrowMilestone(
 
   return hash
 }
+
+export async function raiseEscrowDispute(
+  agreementId: number,
+  milestoneId: number,
+  reason: string
+): Promise<Hash> {
+  // 1. Validate Agreement and Milestone IDs
+  if (!Number.isSafeInteger(agreementId) || agreementId < 1) {
+    throw new Error('Invalid Agreement ID.')
+  }
+
+  if (!Number.isSafeInteger(milestoneId) || milestoneId < 0) {
+    throw new Error('Invalid Milestone ID.')
+  }
+
+  // 2. Validate dispute reason (UTF-8 bytes)
+  const trimmedReason = reason.trim()
+  const reasonLength = new TextEncoder().encode(trimmedReason).length
+
+  if (reasonLength === 0 || reasonLength > 500) {
+    throw new Error('Dispute reason must be 1 to 500 UTF-8 bytes.')
+  }
+
+  // 3. Check MetaMask and contract configuration
+  const provider = window.ethereum
+
+  if (!provider) {
+    throw new Error('MetaMask is not installed.')
+  }
+
+  if (!ESCROW_CONTRACT_ADDRESS) {
+    throw new Error('Escrow contract address is not configured.')
+  }
+
+  const walletClient = createWalletClient({
+    chain: escrowLocalChain,
+    transport: custom(provider),
+  })
+
+  const [account] = await walletClient.requestAddresses()
+
+  if (!account) {
+    throw new Error('Please connect your MetaMask wallet.')
+  }
+
+  // 4. Verify network
+  const walletChainId = await walletClient.getChainId()
+  const rpcChainId = await escrowPublicClient.getChainId()
+
+  if (
+    walletChainId !== ESCROW_CHAIN_ID ||
+    rpcChainId !== ESCROW_CHAIN_ID
+  ) {
+    throw new Error('Switch to Hardhat Local (31337).')
+  }
+
+  // 5. Verify contract deployment
+  const bytecode = await escrowPublicClient.getCode({
+    address: ESCROW_CONTRACT_ADDRESS,
+  })
+
+  if (!bytecode || bytecode === '0x') {
+    throw new Error('Escrow contract is not deployed.')
+  }
+
+  // 6. Read Agreement and Milestone data
+  const result = await escrowPublicClient.readContract({
+    address: ESCROW_CONTRACT_ADDRESS,
+    abi: escrowAbi,
+    functionName: 'getAgreement',
+    args: [BigInt(agreementId)],
+  })
+
+  const [agreement, milestones] = result as unknown as [
+    {
+      client: string
+      freelancer: string
+      state: number | bigint
+    },
+    {
+      state: number | bigint
+    }[]
+  ]
+
+  if (!agreement || !Array.isArray(milestones)) {
+    throw new Error('Agreement data could not be loaded.')
+  }
+
+  // 7. Only Client or Freelancer may raise a dispute
+  const walletAddress = account.toLowerCase()
+
+  const isClient =
+    walletAddress === agreement.client.toLowerCase()
+
+  const isFreelancer =
+    walletAddress === agreement.freelancer.toLowerCase()
+
+  if (!isClient && !isFreelancer) {
+    throw new Error(
+      'Only the Client or Freelancer can raise a dispute.'
+    )
+  }
+
+  // 8. Agreement must be ACTIVE (0) or DISPUTED (1)
+  const agreementState = Number(agreement.state)
+
+  if (agreementState !== 0 && agreementState !== 1) {
+    throw new Error('Agreement is not active or disputed.')
+  }
+
+  // 9. Milestone must be SUBMITTED (1)
+  const milestone = milestones[milestoneId]
+
+  if (!milestone) {
+    throw new Error('Milestone not found.')
+  }
+
+  if (Number(milestone.state) !== 1) {
+    throw new Error(
+      'Only SUBMITTED milestones can be disputed.'
+    )
+  }
+
+  // 10. Simulate the smart contract transaction
+  const { request } = await escrowPublicClient.simulateContract({
+    address: ESCROW_CONTRACT_ADDRESS,
+    abi: escrowAbi,
+    functionName: 'raiseDispute',
+    args: [
+      BigInt(agreementId),
+      BigInt(milestoneId),
+      trimmedReason,
+    ],
+    account,
+  })
+
+  // 11. Request MetaMask confirmation
+  const hash = await walletClient.writeContract(request)
+
+  // 12. Wait for transaction confirmation
+  const receipt =
+    await escrowPublicClient.waitForTransactionReceipt({
+      hash,
+    })
+
+  if (receipt.status !== 'success') {
+    throw new Error('Dispute transaction reverted.')
+  }
+
+  return hash
+}
+
