@@ -1,0 +1,178 @@
+
+import { useState } from 'react'
+import { resolveEscrowDispute } from '../contracts/escrowWrite'
+
+interface DisputeResolutionProps {
+  agreementId: number
+  milestoneId: number
+  onResolved: () => void
+}
+
+type ResolutionChoice = 'PAY' | 'REFUND'
+
+function DisputeResolution({
+  agreementId,
+  milestoneId,
+  onResolved,
+}: DisputeResolutionProps) {
+  const [choice, setChoice] =
+    useState<ResolutionChoice | null>(null)
+
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [message, setMessage] = useState('')
+  const [transactionHash, setTransactionHash] = useState('')
+
+  async function handleResolve() {
+    if (!choice || isSubmitting) {
+      return
+    }
+
+    setIsSubmitting(true)
+    setMessage('Preparing resolution. Confirm in MetaMask.')
+    setTransactionHash('')
+
+    try {
+      const hash = await resolveEscrowDispute(
+        agreementId,
+        milestoneId,
+        choice === 'PAY'
+      )
+
+      setTransactionHash(hash)
+      setMessage(
+        choice === 'PAY'
+          ? 'Dispute resolved! Payment released to Freelancer.'
+          : 'Dispute resolved! Payment refunded to Client.'
+      )
+
+      setChoice(null)
+      onResolved()
+    } catch (err) {
+      setMessage(
+        err instanceof Error
+          ? `Resolution failed: ${err.message}`
+          : 'Dispute resolution failed.'
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  return (
+    <div
+      style={{
+        marginTop: 16,
+        padding: 16,
+        border: '1px solid #cbd5e1',
+        borderRadius: 8,
+      }}
+    >
+      <h4>Resolve Milestone Dispute</h4>
+
+      <p style={{ fontSize: 12, color: '#64748b' }}>
+        Arbiter only. Select how the disputed escrow
+        amount should be distributed.
+      </p>
+
+      {!choice && (
+        <div
+          style={{
+            display: 'flex',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => {
+              setChoice('PAY')
+              setMessage('')
+            }}
+          >
+            Pay Freelancer
+          </button>
+
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => {
+              setChoice('REFUND')
+              setMessage('')
+            }}
+          >
+            Refund Client
+          </button>
+        </div>
+      )}
+
+      {choice && (
+        <div>
+          <p>
+            <strong>Selected Resolution:</strong>{' '}
+            {choice === 'PAY'
+              ? 'Pay Freelancer'
+              : 'Refund Client'}
+          </p>
+
+          <p style={{ color: '#b45309', fontSize: 13 }}>
+            This action transfers escrowed ETH on
+            Hardhat Local. Confirm your selection
+            before proceeding.
+          </p>
+
+          <div
+            style={{
+              display: 'flex',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => {
+                void handleResolve()
+              }}
+            >
+              {isSubmitting
+                ? 'Processing Resolution...'
+                : 'Confirm Resolution On-Chain'}
+            </button>
+
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => {
+                setChoice(null)
+                setMessage('')
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {message && (
+        <p role="status" style={{ marginTop: 12 }}>
+          {message}
+        </p>
+      )}
+
+      {transactionHash && (
+        <p
+          style={{
+            fontSize: 12,
+            overflowWrap: 'anywhere',
+          }}
+        >
+          <strong>Transaction Hash:</strong>{' '}
+          {transactionHash}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export default DisputeResolution

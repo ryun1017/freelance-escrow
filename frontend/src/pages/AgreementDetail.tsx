@@ -11,6 +11,8 @@ import {
 import EvidenceSubmission from '../components/EvidenceSubmission'
 import MilestoneApproval from '../components/MilestoneApproval'
 import DisputeSubmission from '../components/DisputeSubmission'
+import DisputeResolution from '../components/DisputeResolution'
+
 
 
 
@@ -262,12 +264,23 @@ function AgreementDetail({
                     }}
                   />
                 </>
+                
+              ) : role === 'ARBITER' &&
+                milestone.status === 'DISPUTED' ? (
+                <DisputeResolution
+                  agreementId={agreement.id}
+                  milestoneId={milestone.id}
+                  onResolved={() => {
+                    void refreshAgreementAfterEvidence()
+                  }}
+                />
               ) : (
                 <MilestoneActions
                   milestone={milestone}
                   role={role}
                 />
               )}
+
 
             </article>
           ))}
