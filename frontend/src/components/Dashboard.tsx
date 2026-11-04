@@ -44,6 +44,9 @@ function Dashboard({
         (sum, item) => sum + item.releasedEth, 0
     )
 
+    const refundedEth = agreementData.reduce(
+        (sum, item) => sum + (item.refundedEth ?? 0), 0
+    )
 
     return (
         <section className="dashboard">
@@ -64,13 +67,18 @@ function Dashboard({
                 </div>
 
                 <div className="stat-card">
-                    <p>Total Escrow</p>
+                    <p>Total Deposited</p>
                     <h3>{totalEth.toFixed(2)} ETH</h3>
                 </div>
 
                 <div className="stat-card">
                     <p>Total Released</p>
                     <h3>{releasedEth.toFixed(2)} ETH</h3>
+                </div>
+                
+                <div className="stat-card">
+                    <p>Total Refunded</p>
+                    <h3>{refundedEth.toFixed(2)} ETH</h3>
                 </div>
             </div>
 
@@ -111,7 +119,7 @@ function Dashboard({
                             </p>
 
                             <div className="agreement-detail">
-                                <span>Escrow Amount</span>
+                                <span>Deposited</span>
                                 <strong>{agreement.totalEth.toFixed(2)} ETH</strong>
                             </div>
 
@@ -120,18 +128,37 @@ function Dashboard({
                                 <strong>{agreement.releasedEth.toFixed(2)} ETH</strong>
                             </div>
 
-                            <div className="milestone-header">
-                                <span>Milestone Progress</span>
-                                <strong>
-                                    {agreement.completedMilestones}/{agreement.totalMilestones}
-                                </strong>
-                            </div>
+                            {(agreement.status === 'CANCELLED' ||
+                                (agreement.refundedEth ?? 0) > 0) && (
+                                <div className="agreement-detail">
+                                    <span>Refunded</span>
+                                    <strong>
+                                        {(agreement.refundedEth ?? 0).toFixed(2)} ETH
+                                    </strong>
+                                </div>
+                            )}
+                            
+                            {agreement.status === 'CANCELLED' ? (
+                                <div className="milestone-header">
+                                    <span>Settlement Status</span>
+                                    <strong>Cancelled</strong>
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="milestone-header">
+                                        <span>Milestones Settled</span>
+                                        <strong>
+                                            {agreement.completedMilestones}/{agreement.totalMilestones}
+                                        </strong>
+                                    </div>
 
-                            <progress
-                                value={agreement.completedMilestones}
-                                max={agreement.totalMilestones}
-                                aria-label={`${agreement.title} milestone progress`}
-                            />
+                                    <progress
+                                        value={agreement.completedMilestones}
+                                        max={agreement.totalMilestones}
+                                        aria-label={`${agreement.title} milestones settled`}
+                                    />
+                                </>
+                            )}
 
                             <button
                                 type="button"

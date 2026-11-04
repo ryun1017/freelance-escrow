@@ -12,6 +12,7 @@ export interface Agreement {
     freelancer: string
     totalEth: number
     releasedEth: number
+    refundedEth?: number
     totalMilestones: number
     completedMilestones: number
     status: AgreementStatus

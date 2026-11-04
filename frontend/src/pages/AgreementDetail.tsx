@@ -305,9 +305,11 @@ function AgreementDetail({
           )}
 
           <p style={{ color: '#64748b', fontSize: 12 }}>
-            Agreement and Milestone data are read from the blockchain.
-            Evidence submission sends a real transaction on Hardhat Local.
-            Other action buttons remain demo only.
+            Agreement and milestone data are read from the blockchain.
+            Agreement creation, evidence submission, milestone approval,
+            dispute submission, dispute resolution, and agreement
+            cancellation are executed on Hardhat Local (31337).
+            All ETH transactions use local test funds only.
           </p>
         </>
       )}

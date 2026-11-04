@@ -10,6 +10,7 @@ type ChainAgreement = {
     freelancer: string
     totalDeposited: bigint
     totalReleased: bigint
+    totalRefunded: bigint
     state: number | bigint
   }
   milestones: {
@@ -52,9 +53,12 @@ export async function fetchDashboardAgreements(): Promise<Agreement[]> {
       freelancer: `${agreement.freelancer.slice(0, 6)}...${agreement.freelancer.slice(-4)}`,
       totalEth: Number(formatEther(agreement.totalDeposited)),
       releasedEth: Number(formatEther(agreement.totalReleased)),
+      refundedEth: Number(formatEther(agreement.totalRefunded)),
       totalMilestones: milestones.length,
       completedMilestones: milestones.filter(
-        (milestone) => Number(milestone.state) === 2
+        (milestone) =>
+          Number(milestone.state) === 2 ||
+          Number(milestone.state) === 4
       ).length,
       status,
     }
