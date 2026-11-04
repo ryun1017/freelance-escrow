@@ -1,75 +1,149 @@
-# React + TypeScript + Vite
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+# FreelanceEscrow DApp - Frontend
 
-Currently, two official plugins are available:
+A decentralized freelance payment application built with React, TypeScript, Vite, viem, MetaMask, and Solidity smart contracts.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The application supports milestone-based escrow payments and dispute resolution.
 
-## React Compiler
+## 1. Technology Stack
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- React + TypeScript
+- Vite
+- viem
+- MetaMask
+- Solidity
+- Hardhat Local Network (Chain ID: 31337)
 
-## Expanding the ESLint configuration
+## 2. Implemented Features
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+### Wallet Connection
+- Connect and reconnect MetaMask
+- Detect connected wallet and network
+- Identify Client, Freelancer, and Arbiter roles
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+### Dashboard
+- Read agreements from the blockchain
+- Filter agreements by status
+- Display total contracts, deposits, releases, and refunds
+- Track settled milestones
+- Display cancellation and refund information
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+### Agreement Creation
+- Create an on-chain escrow agreement
+- Configure Client, Freelancer, and Arbiter
+- Add multiple milestones
+- Validate wallet addresses, titles, and ETH amounts
+- Deposit escrow ETH using MetaMask
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+### Milestone Management
+- Submit milestone evidence CID (Freelancer)
+- Approve milestones and release ETH (Client)
+- Raise milestone disputes (Client or Freelancer)
 
+### Dispute Resolution
+- Resolve disputes as Arbiter
+- Release escrow ETH to Freelancer
+- Refund escrow ETH to Client
+
+### Agreement Cancellation
+- Cancel eligible active agreements (Client)
+- Refund escrowed ETH to Client
+
+## 3. Prerequisites
+
+- Node.js and npm
+- MetaMask browser extension
+- A running Hardhat Local blockchain
+- The FreelanceEscrow smart contract project
+
+The smart contract project is maintained separately from this frontend repository.
+
+## 4. Run the Local Blockchain
+
+Open a terminal in the smart contract project directory:
+
+```powershell
+npx hardhat node
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+Keep this terminal running.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+Open another terminal in the same directory:
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```powershell
+npx hardhat run scripts/deployAndSeed.ts --network localhost
 ```
+
+This deploys the smart contract and creates test agreements.
+
+Record the deployed contract address.
+
+## 5. Configure the Frontend
+
+Check the configuration in:
+
+`src/contracts/escrowConfig.ts`
+
+Ensure the following values match the deployed local contract:
+
+- Chain ID: 31337
+- RPC URL: http://127.0.0.1:8545
+- Contract address: address returned by deployment
+
+Configure MetaMask for the Hardhat Local network.
+
+Use local Hardhat test accounts only.
+
+## 6. Run the Frontend
+
+Open a terminal in the frontend directory:
+
+```powershell
+npm install
+npm run dev
+```
+
+Open:
+
+http://localhost:5173
+
+## 7. Production Build Check
+
+```powershell
+npm run build
+```
+
+This runs TypeScript compilation and the Vite production build.
+
+## 8. Local End-to-End Testing
+
+The following workflows have been tested on Hardhat Local:
+
+1. Smart contract deployment and test data seeding
+2. Wallet connection and agreement data loading
+3. On-chain agreement creation
+4. Freelancer evidence submission
+5. Client milestone approval and ETH release
+6. Milestone dispute submission
+7. Arbiter dispute resolution and payment
+8. Arbiter dispute resolution and refund
+9. Client agreement cancellation and escrow refund
+10. Dashboard settlement and refund tracking
+
+Transactions were tested with local test ETH.
+
+## 9. Important Notes
+
+- The current integration targets Hardhat Local (31337).
+- This is a development and testing environment.
+- Local blockchain data resets when the Hardhat node is restarted.
+- Re-deploy the contract after restarting a fresh local node.
+- Verify the configured contract address after deployment.
+- Do not use real funds or production wallet private keys.
+- The frontend and smart contract projects must be set up separately.
+
+## 10. Project Status
+
+Frontend functionality and local smart contract integration have been implemented and tested.
+
+Production deployment, security auditing, and public-network operation are not covered by these local tests.
