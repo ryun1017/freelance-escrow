@@ -1,17 +1,21 @@
 
 import { useState } from 'react'
 import { approveEscrowMilestone } from '../contracts/escrowWrite'
+import type { ToastType } from './Toast'
+import { getTransactionErrorMessage } from '../utils/transactionError'
 
 interface MilestoneApprovalProps {
   agreementId: number
   milestoneId: number
   onApproved: () => void
+  onNotify: (type: ToastType, message: string) => void
 }
 
 function MilestoneApproval({
   agreementId,
   milestoneId,
   onApproved,
+  onNotify,
 }: MilestoneApprovalProps) {
   const [isApproving, setIsApproving] = useState(false)
   const [message, setMessage] = useState('')
@@ -35,14 +39,21 @@ function MilestoneApproval({
         'Milestone approved and payment confirmed!'
       )
 
+      onNotify(
+        'success',
+        'Milestone approved and payment confirmed!'
+      )
+
       // Reload the Agreement after payment
       onApproved()
     } catch (err) {
-      setMessage(
-        err instanceof Error
-          ? `Approval failed: ${err.message}`
-          : 'Milestone approval failed.'
-      )
+      console.error('Milestone approval failed:', err)
+
+      const friendlyMessage = getTransactionErrorMessage(err)
+
+      setMessage(`Approval failed: ${friendlyMessage}`)
+
+      onNotify('error', friendlyMessage)
     } finally {
       setIsApproving(false)
     }

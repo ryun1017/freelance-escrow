@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { formatEther, isAddress, parseEther } from 'viem'
 import './CreateAgreement.css'
 import { createEscrowAgreement } from '../contracts/escrowWrite'
-
+import Toast, { type ToastType } from '../components/Toast'
+import { getTransactionErrorMessage } from '../utils/transactionError'
 
 interface MilestoneInput {
   id: number
@@ -31,7 +32,11 @@ function CreateAgreement({
   const [message, setMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [transactionHash, setTransactionHash] = useState('')
-  
+  const [toast, setToast] = useState<{
+    type: ToastType
+    message: string
+  } | null>(null)
+
 function addMilestone() {
   if (milestones.length >= 20) {
     setMessage('Maximum 20 milestones allowed.')
@@ -48,7 +53,7 @@ function addMilestone() {
 }
 
 
-  
+
 function removeMilestone(id: number) {
   if (milestones.length <= 1) {
     setMessage('At least one milestone is required.')
@@ -86,12 +91,13 @@ function removeMilestone(id: number) {
     totalWei = null
   }
 
-  
+
 async function submitAgreement() {
   if (isSubmitting) return
 
   setIsSubmitting(true)
   setTransactionHash('')
+  setToast(null)
   setMessage('Preparing transaction. Please confirm in MetaMask.')
 
   try {
@@ -107,16 +113,27 @@ async function submitAgreement() {
     })
 
     setTransactionHash(hash)
-    setMessage(
-      'Agreement created successfully on Hardhat Local! ' +
-      'Transaction confirmed.'
-    )
+
+    const successMessage =
+      'Agreement created successfully on Hardhat Local! Transaction confirmed.'
+
+    setMessage(successMessage)
+
+    setToast({
+      type: 'success',
+      message: successMessage,
+    })
   } catch (err) {
-    setMessage(
-      err instanceof Error
-        ? `Transaction failed: ${err.message}`
-        : 'Transaction failed.'
-    )
+    console.error('Agreement creation failed:', err)
+
+    const friendlyMessage = getTransactionErrorMessage(err)
+
+    setMessage(`Transaction failed: ${friendlyMessage}`)
+
+    setToast({
+      type: 'error',
+      message: friendlyMessage,
+    })
   } finally {
     setIsSubmitting(false)
   }
@@ -135,7 +152,7 @@ async function submitAgreement() {
     return
     }
 
-    
+
     const invalidMilestoneTitle = milestones.some(
     (milestone) =>
         new TextEncoder().encode(milestone.title).length > 100
@@ -152,7 +169,7 @@ async function submitAgreement() {
       return
     }
 
-    
+
 if (!clientAddress || !isAddress(clientAddress)) {
   setMessage('Please connect your MetaMask wallet first.')
   return
@@ -283,7 +300,7 @@ if (
           ? 'Invalid amount'
           : `${formatEther(totalWei)} ETH`}
       </h3>
-      
+
       <button
         type="button"
         onClick={previewAgreement}
@@ -312,6 +329,13 @@ if (
         </p>
       )}
 
+      {toast && (
+        <Toast
+          type={toast.type}
+          message={toast.message}
+          onClose={() => setToast(null)}
+        />
+      )}
     </section>
   )
 }

@@ -1,17 +1,21 @@
 
 import { useState } from 'react'
 import { raiseEscrowDispute } from '../contracts/escrowWrite'
+import type { ToastType } from './Toast'
+import { getTransactionErrorMessage } from '../utils/transactionError'
 
 interface DisputeSubmissionProps {
   agreementId: number
   milestoneId: number
   onDisputed: () => void
+  onNotify: (type: ToastType, message: string) => void
 }
 
 function DisputeSubmission({
   agreementId,
   milestoneId,
   onDisputed,
+  onNotify,
 }: DisputeSubmissionProps) {
   const [reason, setReason] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -39,18 +43,25 @@ function DisputeSubmission({
         reason
       )
 
-      setTransactionHash(hash)
-      setMessage(
-        'Dispute raised successfully! Transaction confirmed.'
-      )
+    setTransactionHash(hash)
+    setMessage(
+      'Dispute raised successfully! Transaction confirmed.'
+    )
 
-      onDisputed()
+    onNotify(
+      'success',
+      'Dispute raised successfully! Transaction confirmed.'
+    )
+
+    onDisputed()
     } catch (err) {
-      setMessage(
-        err instanceof Error
-          ? `Dispute failed: ${err.message}`
-          : 'Dispute transaction failed.'
-      )
+      console.error('Dispute submission failed:', err)
+
+      const friendlyMessage = getTransactionErrorMessage(err)
+
+      setMessage(`Dispute failed: ${friendlyMessage}`)
+
+      onNotify('error', friendlyMessage)
     } finally {
       setIsSubmitting(false)
     }

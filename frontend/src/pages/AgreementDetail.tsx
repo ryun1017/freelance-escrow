@@ -13,6 +13,8 @@ import MilestoneApproval from '../components/MilestoneApproval'
 import DisputeSubmission from '../components/DisputeSubmission'
 import DisputeResolution from '../components/DisputeResolution'
 import AgreementCancellation from '../components/AgreementCancellation'
+import Toast, { type ToastType } from '../components/Toast'
+import AgreementTimeline from '../components/AgreementTimeline'
 
 
 interface AgreementDetailProps {
@@ -33,6 +35,10 @@ function AgreementDetail({
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [toast, setToast] = useState<{
+    type: ToastType
+    message: string
+  } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -93,7 +99,7 @@ function AgreementDetail({
     }
   }
 
-  
+
   async function refreshAgreementAfterEvidence() {
     try {
       const updatedAgreement =
@@ -180,7 +186,7 @@ function AgreementDetail({
                     : 'Role detected from the connected wallet address and on-chain agreement.'}
             </p>
           </div>
-          
+
           {role === 'CLIENT' &&
             agreement.status === 'ACTIVE' &&
             agreement.totalReleasedEth === '0' &&
@@ -191,13 +197,16 @@ function AgreementDetail({
             ) && (
               <AgreementCancellation
                 agreementId={agreement.id}
-                totalDepositedEth={agreement.totalDepositedEth}
+                totalDepositedEth={String(agreement.totalDepositedEth)}
                 onCancelled={() => {
                   void refreshAgreementAfterEvidence()
                 }}
+                onNotify={(type, message) => {
+                  setToast({ type, message })
+                }}
               />
             )}
-            
+
           <h3>Milestones ({agreement.milestones.length})</h3>
 
           {agreement.milestones.map((milestone) => (
@@ -237,7 +246,7 @@ function AgreementDetail({
                   {milestone.disputeReason}
                 </p>
               )}
-              
+
               {role === 'FREELANCER' &&
               (milestone.status === 'PENDING' ||
                 milestone.status === 'SUBMITTED') ? (
@@ -257,6 +266,9 @@ function AgreementDetail({
                       onDisputed={() => {
                         void refreshAgreementAfterEvidence()
                       }}
+                      onNotify={(type, message) => {
+                        setToast({ type, message })
+                      }}
                     />
                   )}
                 </>
@@ -269,6 +281,9 @@ function AgreementDetail({
                     onApproved={() => {
                       void refreshAgreementAfterEvidence()
                     }}
+                    onNotify={(type, message) => {
+                      setToast({ type, message })
+                    }}
                   />
 
                   <DisputeSubmission
@@ -276,6 +291,9 @@ function AgreementDetail({
                     milestoneId={milestone.id}
                     onDisputed={() => {
                       void refreshAgreementAfterEvidence()
+                    }}
+                    onNotify={(type, message) => {
+                      setToast({ type, message })
                     }}
                   />
                 </>
@@ -287,6 +305,9 @@ function AgreementDetail({
                   milestoneId={milestone.id}
                   onResolved={() => {
                     void refreshAgreementAfterEvidence()
+                  }}
+                  onNotify={(type, message) => {
+                    setToast({ type, message })
                   }}
                 />
               ) : (
@@ -312,6 +333,16 @@ function AgreementDetail({
             All ETH transactions use local test funds only.
           </p>
         </>
+      )}
+
+      {agreement && <AgreementTimeline agreementId={agreement.id} />}
+
+      {toast && (
+        <Toast
+          type={toast.type}
+          message={toast.message}
+          onClose={() => setToast(null)}
+        />
       )}
     </section>
   )

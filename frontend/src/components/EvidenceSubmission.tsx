@@ -1,6 +1,10 @@
 
 import { useState } from 'react'
 import { submitEscrowMilestoneEvidence } from '../contracts/escrowWrite'
+import Toast, { type ToastType } from './Toast'
+import { getTransactionErrorMessage } from '../utils/transactionError'
+
+
 
 interface EvidenceSubmissionProps {
   agreementId: number
@@ -19,6 +23,11 @@ function EvidenceSubmission({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
+
+  const [toast, setToast] = useState<{
+    type: ToastType
+    message: string
+  } | null>(null)
 
   const cidBytes = new TextEncoder().encode(cid.trim()).length
   const validCid = cidBytes >= 1 && cidBytes <= 128
@@ -96,12 +105,22 @@ async function handleUpload() {
       // 3. Automatically populate Evidence CID
       setCid(uploadedCid)
       setMessage('File uploaded to IPFS successfully! CID is ready.')
+      setToast({
+        type: 'success',
+        message: 'File uploaded to IPFS successfully! CID is ready.',
+      })
+
     } catch (err) {
       setMessage(
         err instanceof Error
           ? `IPFS upload failed: ${err.message}`
           : 'IPFS upload failed.'
       )
+
+      setToast({
+        type: 'error',
+        message: 'IPFS upload failed. Please check your connection and try again.',
+      })
     } finally {
       setIsUploading(false)
     }
@@ -130,15 +149,23 @@ async function handleUpload() {
 
       setTransactionHash(hash)
       setMessage('Evidence submitted successfully! Transaction confirmed.')
-
+      setToast({
+        type: 'success',
+        message: 'Evidence submitted successfully! Transaction confirmed.',
+      })
       // Refresh Agreement Detail after transaction confirmation
       onSubmitted()
     } catch (err) {
-      setMessage(
-        err instanceof Error
-          ? `Evidence submission failed: ${err.message}`
-          : 'Evidence submission failed.'
-      )
+      console.error('Evidence submission failed:', err)
+
+      const friendlyMessage = getTransactionErrorMessage(err)
+
+      setMessage(`Evidence submission failed: ${friendlyMessage}`)
+
+      setToast({
+        type: 'error',
+        message: friendlyMessage,
+      })
     } finally {
       setIsSubmitting(false)
     }
@@ -276,6 +303,13 @@ async function handleUpload() {
           <strong>Transaction Hash:</strong>{' '}
           {transactionHash}
         </p>
+      )}
+      {toast && (
+        <Toast
+          type={toast.type}
+          message={toast.message}
+          onClose={() => setToast(null)}
+        />
       )}
     </div>
   )

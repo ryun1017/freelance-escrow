@@ -1,0 +1,70 @@
+
+.escrow-toast {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 9999;
+
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+
+  width: min(360px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 16px;
+
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-left: 5px solid #64748b;
+  border-radius: 10px;
+
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  text-align: left;
+}
+
+.escrow-toast-success {
+  border-left-color: #16a34a;
+}
+
+.escrow-toast-error {
+  border-left-color: #dc2626;
+}
+
+.escrow-toast-info {
+  border-left-color: #4f46e5;
+}
+
+.escrow-toast-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.escrow-toast-content strong {
+  font-size: 14px;
+  color: #172033;
+}
+
+.escrow-toast-content p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #475569;
+  overflow-wrap: anywhere;
+}
+
+.escrow-toast-close {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 20px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+@media (max-width: 600px) {
+  .escrow-toast {
+    top: 12px;
+    right: 16px;
+  }
+}

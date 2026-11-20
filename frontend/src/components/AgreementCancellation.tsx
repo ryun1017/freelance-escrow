@@ -1,17 +1,21 @@
 
 import { useState } from 'react'
 import { cancelEscrowAgreement } from '../contracts/escrowWrite'
+import type { ToastType } from './Toast'
+import { getTransactionErrorMessage } from '../utils/transactionError'
 
 interface AgreementCancellationProps {
   agreementId: number
   totalDepositedEth: string
   onCancelled: () => void
+  onNotify: (type: ToastType, message: string) => void
 }
 
 function AgreementCancellation({
   agreementId,
   totalDepositedEth,
   onCancelled,
+  onNotify,
 }: AgreementCancellationProps) {
   const [showConfirmation, setShowConfirmation] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -31,17 +35,24 @@ function AgreementCancellation({
       const hash = await cancelEscrowAgreement(agreementId)
 
       setTransactionHash(hash)
-      setMessage(
+
+      const successMessage =
         'Agreement cancelled successfully! Escrow refunded to Client.'
-      )
+
+      setMessage(successMessage)
+
+      onNotify('success', successMessage)
+
       setShowConfirmation(false)
       onCancelled()
     } catch (err) {
-      setMessage(
-        err instanceof Error
-          ? `Cancellation failed: ${err.message}`
-          : 'Agreement cancellation failed.'
-      )
+      console.error('Agreement cancellation failed:', err)
+
+      const friendlyMessage = getTransactionErrorMessage(err)
+
+      setMessage(`Cancellation failed: ${friendlyMessage}`)
+
+      onNotify('error', friendlyMessage)
     } finally {
       setIsSubmitting(false)
     }

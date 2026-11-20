@@ -1,11 +1,14 @@
 
 import { useState } from 'react'
 import { resolveEscrowDispute } from '../contracts/escrowWrite'
+import type { ToastType } from './Toast'
+import { getTransactionErrorMessage } from '../utils/transactionError'
 
 interface DisputeResolutionProps {
   agreementId: number
   milestoneId: number
   onResolved: () => void
+  onNotify: (type: ToastType, message: string) => void
 }
 
 type ResolutionChoice = 'PAY' | 'REFUND'
@@ -14,6 +17,7 @@ function DisputeResolution({
   agreementId,
   milestoneId,
   onResolved,
+  onNotify,
 }: DisputeResolutionProps) {
   const [choice, setChoice] =
     useState<ResolutionChoice | null>(null)
@@ -37,22 +41,27 @@ function DisputeResolution({
         milestoneId,
         choice === 'PAY'
       )
-
       setTransactionHash(hash)
-      setMessage(
+
+      const successMessage =
         choice === 'PAY'
           ? 'Dispute resolved! Payment released to Freelancer.'
           : 'Dispute resolved! Payment refunded to Client.'
-      )
+
+      setMessage(successMessage)
+
+      onNotify('success', successMessage)
 
       setChoice(null)
       onResolved()
     } catch (err) {
-      setMessage(
-        err instanceof Error
-          ? `Resolution failed: ${err.message}`
-          : 'Dispute resolution failed.'
-      )
+      console.error('Dispute resolution failed:', err)
+
+      const friendlyMessage = getTransactionErrorMessage(err)
+
+      setMessage(`Resolution failed: ${friendlyMessage}`)
+
+      onNotify('error', friendlyMessage)
     } finally {
       setIsSubmitting(false)
     }
