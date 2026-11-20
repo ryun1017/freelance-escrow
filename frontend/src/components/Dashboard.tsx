@@ -7,6 +7,7 @@ import {
 } from '../data/mockAgreements'
 
 import './Dashboard.css'
+import BalanceBar from './BalanceBar'
 
 type Filter = 'ALL' | AgreementStatus
 
@@ -137,6 +138,8 @@ function Dashboard({
                                     </strong>
                                 </div>
                             )}
+
+                            <BalanceBar agreement={agreement} />
                             
                             {agreement.status === 'CANCELLED' ? (
                                 <div className="milestone-header">
