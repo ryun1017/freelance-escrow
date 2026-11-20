@@ -8,10 +8,21 @@ import CreateAgreement from './pages/CreateAgreement'
 import AgreementDetail from './pages/AgreementDetail'
 import type { Agreement } from './data/mockAgreements'
 import { fetchDashboardAgreements } from './contracts/escrowAdapter'
+import { ESCROW_CHAIN_ID } from './contracts/escrowConfig'
 
 function App() {
   const [account, setAccount] = useState<string | null>(null)
   const [chainId, setChainId] = useState<number | null>(null)
+  const isWalletConnected = account !== null
+
+  const isCorrectNetwork =
+    isWalletConnected && chainId === ESCROW_CHAIN_ID
+
+  const securityWarning = !isWalletConnected
+    ? 'Security Mode: Connect MetaMask to use escrow transactions.'
+    : !isCorrectNetwork
+      ? 'Security Warning: Wrong network detected. Switch MetaMask to Hardhat Local (31337).'
+      : null
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -181,6 +192,23 @@ function App() {
     <main style={{ padding: '40px', maxWidth: '700px', margin: 'auto' }}>
       <h1>FreelanceEscrow DApp</h1>
       <p>Decentralized Freelance Payment Platform</p>
+      {securityWarning && (
+        <div
+          role="alert"
+          style={{
+            marginTop: 20,
+            padding: 16,
+            border: '1px solid #f59e0b',
+            borderRadius: 10,
+            backgroundColor: '#fffbeb',
+            color: '#92400e',
+            fontWeight: 600,
+            textAlign: 'left',
+          }}
+        >
+          {securityWarning}
+        </div>
+      )}
 
       <button onClick={connectWallet} disabled={loading}>
         {loading
@@ -221,11 +249,16 @@ function App() {
         >
           Dashboard
         </button>
-
         <button
           type="button"
           onClick={() => setPage('create')}
           aria-pressed={page === 'create'}
+          disabled={!isCorrectNetwork}
+          title={
+            !isCorrectNetwork
+              ? 'Connect MetaMask to Hardhat Local (31337).'
+              : undefined
+          }
         >
           Create Agreement
         </button>
@@ -272,18 +305,38 @@ function App() {
             )}
         </section>
       )}
-
       {page === 'create' && (
-        <CreateAgreement clientAddress={account} />
+        isCorrectNetwork ? (
+          <CreateAgreement clientAddress={account} />
+        ) : (
+          <p role="alert" style={{ color: '#b45309' }}>
+            Security Mode: Connect MetaMask to Hardhat Local (31337)
+            before creating an agreement.
+          </p>
+        )
       )}
-      
       {page === 'detail' && selectedAgreementId !== null && (
-        <AgreementDetail
-          agreementId={selectedAgreementId}
-          connectedAccount={account}
-          connectedChainId={chainId}
-          onBack={() => setPage('dashboard')}
-        />
+        isCorrectNetwork ? (
+          <AgreementDetail
+            agreementId={selectedAgreementId}
+            connectedAccount={account}
+            connectedChainId={chainId}
+            onBack={() => setPage('dashboard')}
+          />
+        ) : (
+          <section role="alert" style={{ marginTop: 24 }}>
+            <p style={{ color: '#b45309' }}>
+              Security Mode: Agreement transactions are disabled.
+              Switch MetaMask to Hardhat Local (31337).
+            </p>
+            <button
+              type="button"
+              onClick={() => setPage('dashboard')}
+            >
+              Back to Dashboard
+            </button>
+          </section>
+        )
       )}
     </main>
   )
