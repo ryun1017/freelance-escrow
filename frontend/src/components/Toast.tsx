@@ -1,15 +1,28 @@
 
+import { useEffect, useEffectEvent } from 'react'
 import './Toast.css'
 
 export type ToastType = 'success' | 'error' | 'info'
 
 interface ToastProps {
-  type: ToastType
-  message: string
+  // Pass the state object itself: each emitted notification has a new identity,
+  // even when its type and message match the previous notification.
+  notification: { type: ToastType; message: string }
   onClose: () => void
 }
 
-function Toast({ type, message, onClose }: ToastProps) {
+function Toast({ notification, onClose }: ToastProps) {
+  const { type, message } = notification
+  const closeLatestNotification = useEffectEvent(onClose)
+
+  useEffect(() => {
+    if (notification.type !== 'success') return
+
+    const timeoutId = window.setTimeout(() => closeLatestNotification(), 5000)
+
+    return () => window.clearTimeout(timeoutId)
+  }, [notification])
+
   const titles: Record<ToastType, string> = {
     success: 'Success',
     error: 'Error',

@@ -331,8 +331,7 @@ if (
 
       {toast && (
         <Toast
-          type={toast.type}
-          message={toast.message}
+          notification={toast}
           onClose={() => setToast(null)}
         />
       )}
