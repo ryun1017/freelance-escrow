@@ -1,5 +1,6 @@
 
 import { useState } from 'react'
+import { formatEther } from 'viem'
 import {
     mockAgreements,
     type Agreement,
@@ -37,16 +38,16 @@ function Dashboard({
         (item) => filter === 'ALL' || item.status === filter
     )
 
-    const totalEth = agreementData.reduce(
-        (sum, item) => sum + item.totalEth, 0
+    const depositedWei = agreementData.reduce(
+        (sum, item) => sum + item.depositedWei, 0n
     )
 
-    const releasedEth = agreementData.reduce(
-        (sum, item) => sum + item.releasedEth, 0
+    const releasedWei = agreementData.reduce(
+        (sum, item) => sum + item.releasedWei, 0n
     )
 
-    const refundedEth = agreementData.reduce(
-        (sum, item) => sum + (item.refundedEth ?? 0), 0
+    const refundedWei = agreementData.reduce(
+        (sum, item) => sum + item.refundedWei, 0n
     )
 
     return (
@@ -69,17 +70,17 @@ function Dashboard({
 
                 <div className="stat-card">
                     <p>Total Deposited</p>
-                    <h3>{totalEth.toFixed(2)} ETH</h3>
+                    <h3>{formatEther(depositedWei)} ETH</h3>
                 </div>
 
                 <div className="stat-card">
                     <p>Total Released</p>
-                    <h3>{releasedEth.toFixed(2)} ETH</h3>
+                    <h3>{formatEther(releasedWei)} ETH</h3>
                 </div>
                 
                 <div className="stat-card">
                     <p>Total Refunded</p>
-                    <h3>{refundedEth.toFixed(2)} ETH</h3>
+                    <h3>{formatEther(refundedWei)} ETH</h3>
                 </div>
             </div>
 
@@ -121,20 +122,20 @@ function Dashboard({
 
                             <div className="agreement-detail">
                                 <span>Deposited</span>
-                                <strong>{agreement.totalEth.toFixed(2)} ETH</strong>
+                                <strong>{formatEther(agreement.depositedWei)} ETH</strong>
                             </div>
 
                             <div className="agreement-detail">
                                 <span>Released</span>
-                                <strong>{agreement.releasedEth.toFixed(2)} ETH</strong>
+                                <strong>{formatEther(agreement.releasedWei)} ETH</strong>
                             </div>
 
                             {(agreement.status === 'CANCELLED' ||
-                                (agreement.refundedEth ?? 0) > 0) && (
+                                agreement.refundedWei > 0n) && (
                                 <div className="agreement-detail">
                                     <span>Refunded</span>
                                     <strong>
-                                        {(agreement.refundedEth ?? 0).toFixed(2)} ETH
+                                        {formatEther(agreement.refundedWei)} ETH
                                     </strong>
                                 </div>
                             )}

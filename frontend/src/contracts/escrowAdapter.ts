@@ -1,5 +1,4 @@
 
-import { formatEther } from 'viem'
 import type { Agreement, AgreementStatus } from '../data/mockAgreements'
 import { getAllEscrowAgreements } from './escrowRead'
 
@@ -51,9 +50,9 @@ export async function fetchDashboardAgreements(): Promise<Agreement[]> {
       id,
       title: agreement.projectTitle,
       freelancer: `${agreement.freelancer.slice(0, 6)}...${agreement.freelancer.slice(-4)}`,
-      totalEth: Number(formatEther(agreement.totalDeposited)),
-      releasedEth: Number(formatEther(agreement.totalReleased)),
-      refundedEth: Number(formatEther(agreement.totalRefunded)),
+      depositedWei: agreement.totalDeposited,
+      releasedWei: agreement.totalReleased,
+      refundedWei: agreement.totalRefunded,
       totalMilestones: milestones.length,
       completedMilestones: milestones.filter(
         (milestone) =>

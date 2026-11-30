@@ -1,4 +1,5 @@
 
+import { formatEther } from 'viem'
 import type { Agreement } from '../data/mockAgreements'
 import './BalanceBar.css'
 
@@ -7,14 +8,10 @@ interface BalanceBarProps {
 }
 
 function BalanceBar({ agreement }: BalanceBarProps) {
-  const deposited = agreement.totalEth
-  const released = agreement.releasedEth
-  const refunded = agreement.refundedEth ?? 0
-
-  const locked = Math.max(
-    0,
-    deposited - released - refunded
-  )
+  const deposited = agreement.depositedWei
+  const released = agreement.releasedWei
+  const refunded = agreement.refundedWei
+  const locked = deposited - released - refunded
 
   const balances = [
     { key: 'locked', label: 'Locked', amount: locked },
@@ -29,7 +26,7 @@ function BalanceBar({ agreement }: BalanceBarProps) {
       <div
         className="escrow-balance-track"
         role="img"
-        aria-label={`Locked ${locked.toFixed(2)} ETH, Released ${released.toFixed(2)} ETH, Refunded ${refunded.toFixed(2)} ETH`}
+        aria-label={`Locked ${formatEther(locked)} ETH, Released ${formatEther(released)} ETH, Refunded ${formatEther(refunded)} ETH`}
       >
         {balances.map((item) => (
           <div
@@ -37,8 +34,10 @@ function BalanceBar({ agreement }: BalanceBarProps) {
             className={`escrow-balance-segment escrow-balance-${item.key}`}
             style={{
               width: `${
-                deposited > 0
-                  ? (item.amount / deposited) * 100
+                // Approximate only the visual width, to four decimal places
+                // of a percent. Balances remain exact wei throughout.
+                deposited > 0n
+                  ? Number((item.amount * 1000000n) / deposited) / 10000
                   : 0
               }%`,
             }}
@@ -53,7 +52,7 @@ function BalanceBar({ agreement }: BalanceBarProps) {
               className={`escrow-balance-dot escrow-balance-${item.key}`}
             />
             <span>{item.label}</span>
-            <strong>{item.amount.toFixed(2)} ETH</strong>
+            <strong>{formatEther(item.amount)} ETH</strong>
           </div>
         ))}
       </div>
