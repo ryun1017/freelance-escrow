@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { submitEscrowMilestoneEvidence } from '../contracts/escrowWrite'
 import Toast, { type ToastType } from './Toast'
 import { getTransactionErrorMessage } from '../utils/transactionError'
@@ -23,6 +23,14 @@ function EvidenceSubmission({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const uploadRequestRef = useRef<AbortController | null>(null)
+
+  useEffect(() => () => {
+    const request = uploadRequestRef.current
+    uploadRequestRef.current = null
+    request?.abort()
+  }, [])
 
   const [toast, setToast] = useState<{
     type: ToastType
@@ -45,15 +53,23 @@ function EvidenceSubmission({
 
 
 async function handleUpload() {
-  if (!selectedFile || isUploading || isSubmitting) return
+  if (!selectedFile || uploadRequestRef.current || isUploading || isSubmitting) return
 
-  if (selectedFile.size > 10 * 1024 * 1024) {
+  const file = selectedFile
+
+  if (file.size > 10 * 1024 * 1024) {
     setMessage('File must not exceed 10 MB.')
     return
   }
 
+  const request = new AbortController()
+  uploadRequestRef.current = request
+  const isCurrentRequest = () =>
+    uploadRequestRef.current === request && !request.signal.aborted
+
   setIsUploading(true)
   setCid('')
+  setToast(null)
   setTransactionHash('')
   setMessage('Uploading evidence file to IPFS...')
 
@@ -61,7 +77,7 @@ async function handleUpload() {
       // 1. Request a temporary upload URL from local server
       const signedResponse = await fetch(
         'http://127.0.0.1:3001/api/pinata/signed-url',
-        { method: 'POST' }
+        { method: 'POST', signal: request.signal }
       )
 
       if (!signedResponse.ok) {
@@ -69,6 +85,7 @@ async function handleUpload() {
       }
 
       const signedData = await signedResponse.json()
+      if (!isCurrentRequest()) return
 
       if (
         typeof signedData.url !== 'string' ||
@@ -79,12 +96,13 @@ async function handleUpload() {
 
       // 2. Upload the selected file directly to Pinata
       const formData = new FormData()
-      formData.append('file', selectedFile)
+      formData.append('file', file)
       formData.append('network', 'public')
 
       const uploadResponse = await fetch(signedData.url, {
         method: 'POST',
         body: formData,
+        signal: request.signal,
       })
 
       if (!uploadResponse.ok) {
@@ -92,6 +110,7 @@ async function handleUpload() {
       }
 
       const uploadData = await uploadResponse.json()
+      if (!isCurrentRequest()) return
       const uploadedCid = uploadData?.data?.cid
 
       if (typeof uploadedCid !== 'string' || !uploadedCid) {
@@ -111,6 +130,8 @@ async function handleUpload() {
       })
 
     } catch (err) {
+      if (!isCurrentRequest()) return
+
       setMessage(
         err instanceof Error
           ? `IPFS upload failed: ${err.message}`
@@ -122,12 +143,26 @@ async function handleUpload() {
         message: 'IPFS upload failed. Please check your connection and try again.',
       })
     } finally {
-      setIsUploading(false)
+      // A cancelled request must not clear a newer upload's pending state.
+      if (uploadRequestRef.current === request) {
+        uploadRequestRef.current = null
+        setIsUploading(false)
+      }
     }
   }
 
+  function cancelUpload() {
+    const request = uploadRequestRef.current
+    uploadRequestRef.current = null
+    request?.abort()
+    setIsUploading(false)
+    setCid('')
+    setToast(null)
+    setMessage('Upload cancelled. Retry the upload or enter an Evidence CID manually.')
+  }
+
   async function handleSubmit() {
-    if (isSubmitting) return
+    if (uploadRequestRef.current || isUploading || isSubmitting) return
 
     const trimmedCid = cid.trim()
 
@@ -195,11 +230,17 @@ async function handleUpload() {
       </label>
 
       <input
+        ref={fileInputRef}
         id={`evidence-file-${agreementId}-${milestoneId}`}
         type="file"
-        disabled={isSubmitting}
+        disabled={isUploading || isSubmitting}
         onChange={(event) => {
+          if (uploadRequestRef.current || isSubmitting) return
+
           const file = event.target.files?.[0] ?? null
+          setCid('')
+          setTransactionHash('')
+          setToast(null)
 
           if (file && file.size > 10 * 1024 * 1024) {
             setSelectedFile(null)
@@ -233,6 +274,12 @@ async function handleUpload() {
         {isUploading ? 'Uploading to IPFS...' : 'Upload to IPFS'}
       </button>
 
+      {isUploading && (
+        <button type="button" onClick={cancelUpload}>
+          Cancel Upload
+        </button>
+      )}
+
       <p style={{ fontSize: 12, color: '#64748b' }}>
         Maximum file size: 10 MB. Click Upload to IPFS after selecting a file.
       </p>
@@ -246,9 +293,18 @@ async function handleUpload() {
         id={`evidence-cid-${agreementId}-${milestoneId}`}
         type="text"
         value={cid}
-        onChange={(e) => setCid(e.target.value)}
+        onChange={(e) => {
+          if (uploadRequestRef.current || isSubmitting) return
+
+          setCid(e.target.value)
+          setSelectedFile(null)
+          if (fileInputRef.current) fileInputRef.current.value = ''
+          setMessage('')
+          setTransactionHash('')
+          setToast(null)
+        }}
         placeholder="Enter IPFS CID or local test CID"
-        disabled={isSubmitting}
+        disabled={isUploading || isSubmitting}
         style={{
           display: 'block',
           width: '100%',
