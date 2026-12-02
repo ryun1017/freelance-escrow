@@ -181,6 +181,10 @@ function App() {
     }
   }
 
+  function notifyChainUpdated() {
+    setRefreshCount((count) => count + 1)
+  }
+
   const networkName =
     chainId === 31337 ? 'Anvil / Hardhat Local'
       : chainId === 11155111 ? 'Sepolia Testnet'
@@ -307,7 +311,10 @@ function App() {
       )}
       {page === 'create' && (
         isCorrectNetwork ? (
-          <CreateAgreement clientAddress={account} />
+              <CreateAgreement
+                clientAddress={account}
+                onCreated={notifyChainUpdated}
+              />
         ) : (
           <p role="alert" style={{ color: '#b45309' }}>
             Security Mode: Connect MetaMask to Hardhat Local (31337)
@@ -321,6 +328,8 @@ function App() {
             agreementId={selectedAgreementId}
             connectedAccount={account}
             connectedChainId={chainId}
+            refreshVersion={refreshCount}
+            onTransactionConfirmed={notifyChainUpdated}
             onBack={() => setPage('dashboard')}
           />
         ) : (

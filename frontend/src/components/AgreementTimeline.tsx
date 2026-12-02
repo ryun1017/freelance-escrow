@@ -7,6 +7,7 @@ import {
 
 interface AgreementTimelineProps {
   agreementId: number
+  refreshVersion: number
 }
 
 const eventLabels: Record<string, string> = {
@@ -22,6 +23,7 @@ const eventLabels: Record<string, string> = {
 
 function AgreementTimeline({
   agreementId,
+  refreshVersion,
 }: AgreementTimelineProps) {
   const [events, setEvents] = useState<EscrowTimelineEvent[]>([])
   const [loading, setLoading] = useState(true)
@@ -61,7 +63,7 @@ function AgreementTimeline({
     return () => {
       cancelled = true
     }
-  }, [agreementId, refreshKey])
+  }, [agreementId, refreshKey, refreshVersion])
 
   return (
     <section

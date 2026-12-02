@@ -22,6 +22,8 @@ interface AgreementDetailProps {
   onBack: () => void
   connectedAccount: string | null
   connectedChainId: number | null
+  refreshVersion: number
+  onTransactionConfirmed: () => void
 }
 
 function AgreementDetail({
@@ -29,6 +31,8 @@ function AgreementDetail({
   onBack,
   connectedAccount,
   connectedChainId,
+  refreshVersion,
+  onTransactionConfirmed,
 }: AgreementDetailProps) {
   const [agreement, setAgreement] =
     useState<OnChainAgreementDetail | null>(null)
@@ -99,11 +103,9 @@ function AgreementDetail({
     }
   }
 
-
   async function refreshAgreementAfterEvidence() {
     try {
-      const updatedAgreement =
-        await fetchAgreementDetail(agreementId)
+      const updatedAgreement = await fetchAgreementDetail(agreementId)
 
       setAgreement(updatedAgreement)
       setError('')
@@ -113,6 +115,8 @@ function AgreementDetail({
           ? err.message
           : 'Failed to refresh Agreement Detail.'
       )
+    } finally {
+      onTransactionConfirmed()
     }
   }
 
@@ -233,12 +237,24 @@ function AgreementDetail({
                 <strong>Status:</strong> {milestone.status}
               </p>
 
-              {milestone.evidenceCID && (
-                <p style={{ overflowWrap: 'anywhere' }}>
-                  <strong>Evidence CID:</strong>{' '}
-                  {milestone.evidenceCID}
-                </p>
+
+              {milestone.evidenceCID.trim().length > 0 && (
+                <div style={{ overflowWrap: 'anywhere', marginBottom: 16 }}>
+                  <p>
+                    <strong>Evidence CID:</strong>{' '}
+                    {milestone.evidenceCID}
+                  </p>
+
+                  <a
+                    href={`https://gateway.pinata.cloud/ipfs/${encodeURIComponent(milestone.evidenceCID.trim())}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    View Evidence (IPFS)
+                  </a>
+                </div>
               )}
+
 
               {milestone.disputeReason && (
                 <p>
@@ -335,7 +351,12 @@ function AgreementDetail({
         </>
       )}
 
-      {agreement && <AgreementTimeline agreementId={agreement.id} />}
+      {agreement && (
+        <AgreementTimeline
+          agreementId={agreement.id}
+          refreshVersion={refreshVersion}
+        />
+      )}
 
       {toast && (
         <Toast

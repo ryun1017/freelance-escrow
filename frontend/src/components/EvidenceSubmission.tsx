@@ -1,10 +1,21 @@
-
 import { useEffect, useRef, useState } from 'react'
+import { createWalletClient, custom } from 'viem'
+import 'viem/window'
 import { submitEscrowMilestoneEvidence } from '../contracts/escrowWrite'
 import Toast, { type ToastType } from './Toast'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 
 
+
+const ALLOWED_MIME_TYPES = new Set([
+  'text/plain',
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'application/json',
+  'application/zip',
+  'application/x-zip-compressed',
+])
 
 interface EvidenceSubmissionProps {
   agreementId: number
@@ -57,6 +68,11 @@ async function handleUpload() {
 
   const file = selectedFile
 
+  if (!ALLOWED_MIME_TYPES.has(file.type)) {
+    setMessage('Unsupported file type. Use TXT, PDF, PNG, JPG, JSON, or ZIP.')
+    return
+  }
+
   if (file.size > 10 * 1024 * 1024) {
     setMessage('File must not exceed 10 MB.')
     return
@@ -74,16 +90,46 @@ async function handleUpload() {
   setMessage('Uploading evidence file to IPFS...')
 
     try {
-      // 1. Request a temporary upload URL from local server
-      const signedResponse = await fetch(
-        'http://127.0.0.1:3001/api/pinata/signed-url',
-        { method: 'POST', signal: request.signal }
-      )
+      // 1. Prove the connected wallet is this agreement's freelancer.
+      const provider = window.ethereum
+      if (!provider) throw new Error('MetaMask is required to upload evidence.')
+      const walletClient = createWalletClient({ transport: custom(provider) })
+      const [address] = await walletClient.getAddresses()
+      if (!address) throw new Error('Connect MetaMask before uploading.')
+      if (await walletClient.getChainId() !== 31337) {
+        throw new Error('Switch MetaMask to Hardhat Local (31337).')
+      }
+      if (!isCurrentRequest()) return
 
-      if (!signedResponse.ok) {
-        throw new Error('Failed to request Pinata upload URL.')
+      const challengeResponse = await fetch('http://127.0.0.1:3001/api/pinata/challenge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address, agreementId }),
+        signal: request.signal,
+      })
+      if (!challengeResponse.ok) {
+        throw new Error(`Upload authorization failed: HTTP ${challengeResponse.status}`)
+      }
+      const challenge = await challengeResponse.json()
+      if (!isCurrentRequest()) return
+      if (typeof challenge.nonce !== 'string' || typeof challenge.message !== 'string') {
+        throw new Error('Invalid upload authorization challenge.')
       }
 
+      setMessage('Approve the upload authorization signature in MetaMask.')
+      const signature = await walletClient.signMessage({ account: address, message: challenge.message })
+      if (!isCurrentRequest()) return
+
+      // 2. Request a short-lived, size/MIME-limited signed upload URL.
+      const signedResponse = await fetch('http://127.0.0.1:3001/api/pinata/signed-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address, agreementId, nonce: challenge.nonce, signature }),
+        signal: request.signal,
+      })
+      if (!signedResponse.ok) {
+        throw new Error(`Failed to request Pinata upload URL: HTTP ${signedResponse.status}`)
+      }
       const signedData = await signedResponse.json()
       if (!isCurrentRequest()) return
 
@@ -94,7 +140,7 @@ async function handleUpload() {
         throw new Error('Invalid Pinata upload URL.')
       }
 
-      // 2. Upload the selected file directly to Pinata
+      // 3. Upload the selected file directly to Pinata
       const formData = new FormData()
       formData.append('file', file)
       formData.append('network', 'public')
@@ -121,7 +167,7 @@ async function handleUpload() {
         throw new Error('Uploaded CID exceeds the contract limit.')
       }
 
-      // 3. Automatically populate Evidence CID
+      // 4. Automatically populate Evidence CID
       setCid(uploadedCid)
       setMessage('File uploaded to IPFS successfully! CID is ready.')
       setToast({
@@ -233,6 +279,7 @@ async function handleUpload() {
         ref={fileInputRef}
         id={`evidence-file-${agreementId}-${milestoneId}`}
         type="file"
+        accept=".txt,.pdf,.png,.jpg,.jpeg,.json,.zip"
         disabled={isUploading || isSubmitting}
         onChange={(event) => {
           if (uploadRequestRef.current || isSubmitting) return
@@ -245,6 +292,12 @@ async function handleUpload() {
           if (file && file.size > 10 * 1024 * 1024) {
             setSelectedFile(null)
             setMessage('File must not exceed 10 MB.')
+            event.target.value = ''
+            return
+          }
+          if (file && !ALLOWED_MIME_TYPES.has(file.type)) {
+            setSelectedFile(null)
+            setMessage('Unsupported file type. Use TXT, PDF, PNG, JPG, JSON, or ZIP.')
             event.target.value = ''
             return
           }
@@ -281,7 +334,7 @@ async function handleUpload() {
       )}
 
       <p style={{ fontSize: 12, color: '#64748b' }}>
-        Maximum file size: 10 MB. Click Upload to IPFS after selecting a file.
+        Max 10 MiB. Allowed: TXT, PDF, PNG, JPG, JSON, ZIP. MetaMask signature required.
       </p>
     </div>
 

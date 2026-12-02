@@ -12,13 +12,14 @@ interface MilestoneInput {
   amount: string
 }
 
-
 interface CreateAgreementProps {
   clientAddress: string | null
+  onCreated: () => void
 }
 
 function CreateAgreement({
   clientAddress,
+  onCreated,
 }: CreateAgreementProps) {
   const [projectTitle, setProjectTitle] = useState('')
   const [freelancer, setFreelancer] = useState('')
@@ -113,6 +114,7 @@ async function submitAgreement() {
     })
 
     setTransactionHash(hash)
+    onCreated()
 
     const successMessage =
       'Agreement created successfully on Hardhat Local! Transaction confirmed.'
