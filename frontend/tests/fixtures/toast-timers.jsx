@@ -178,4 +178,4 @@ scenario('StrictMode unmount does not invoke onClose', ({ render, advance, unmou
   check(calls.length === 0, 'Callback fired after StrictMode unmount')
 })
 
-document.getElementById('toast-test-results').textContent = btoa(JSON.stringify(results))
+document.getElementById('browser-test-results').textContent = btoa(JSON.stringify(results))

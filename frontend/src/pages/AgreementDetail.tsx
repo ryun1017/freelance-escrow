@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import MilestoneActions, {
   type DemoRole,
 } from '../components/MilestoneActions'
@@ -35,51 +35,53 @@ function AgreementDetail({
   refreshVersion,
   onTransactionConfirmed,
 }: AgreementDetailProps) {
-  const [agreement, setAgreement] =
-    useState<OnChainAgreementDetail | null>(null)
-
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const context = useMemo(
+    () => ({ agreementId, connectedAccount, connectedChainId }),
+    [agreementId, connectedAccount, connectedChainId],
+  )
+  const [result, setResult] = useState<{
+    context: typeof context
+    refreshVersion: number
+    agreement: OnChainAgreementDetail | null
+    error: string
+  } | null>(null)
   const [toast, setToast] = useState<{
     type: ToastType
     message: string
   } | null>(null)
 
-  useEffect(() => {
+  const currentResult = result?.context === context ? result : null
+  const agreement = currentResult?.agreement ?? null
+  const loading = currentResult?.refreshVersion !== refreshVersion
+  const error = loading ? '' : currentResult?.error ?? ''
+
+  useLayoutEffect(() => {
+    // Invalidate this read at commit time when the context or version changes.
     let active = true
 
     async function loadAgreement() {
-      setLoading(true)
-      setError('')
-      setAgreement(null)
-
       try {
-        const data = await fetchAgreementDetail(agreementId)
-
+        const data = await fetchAgreementDetail(context.agreementId)
         if (active) {
-          setAgreement(data)
+          setResult({ context, refreshVersion, agreement: data, error: '' })
         }
       } catch (err) {
         if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to load Agreement Detail.'
-          )
-        }
-      } finally {
-        if (active) {
-          setLoading(false)
+          setResult((previous) => ({
+            context,
+            refreshVersion,
+            agreement: previous?.context === context ? previous.agreement : null,
+            error: err instanceof Error ? err.message : 'Failed to load Agreement Detail.',
+          }))
         }
       }
     }
 
     void loadAgreement()
-
     return () => {
       active = false
     }
-  }, [agreementId])
+  }, [context, refreshVersion])
 
   // Detect role using the connected MetaMask account
   // and participant addresses from the smart contract.
@@ -101,23 +103,6 @@ function AgreementDetail({
       walletAddress === agreement.arbiter.toLowerCase()
     ) {
       role = 'ARBITER'
-    }
-  }
-
-  async function refreshAgreementAfterEvidence() {
-    try {
-      const updatedAgreement = await fetchAgreementDetail(agreementId)
-
-      setAgreement(updatedAgreement)
-      setError('')
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to refresh Agreement Detail.'
-      )
-    } finally {
-      onTransactionConfirmed()
     }
   }
 
@@ -143,7 +128,7 @@ function AgreementDetail({
         <p>Agreement not found.</p>
       )}
 
-      {!loading && agreement && (
+      {agreement && (
         <>
           <p style={{ color: '#64748b', marginTop: 24 }}>
             ON-CHAIN AGREEMENT #{agreement.id}
@@ -203,9 +188,7 @@ function AgreementDetail({
               <AgreementCancellation
                 agreementId={agreement.id}
                 totalDepositedEth={String(agreement.totalDepositedEth)}
-                onCancelled={() => {
-                  void refreshAgreementAfterEvidence()
-                }}
+                onCancelled={onTransactionConfirmed}
                 onNotify={(type, message) => {
                   setToast({ type, message })
                 }}
@@ -256,18 +239,14 @@ function AgreementDetail({
                   <EvidenceSubmission
                     agreementId={agreement.id}
                     milestoneId={milestone.id}
-                    onSubmitted={() => {
-                      void refreshAgreementAfterEvidence()
-                    }}
+                    onSubmitted={onTransactionConfirmed}
                   />
 
                   {milestone.status === 'SUBMITTED' && (
                     <DisputeSubmission
                       agreementId={agreement.id}
                       milestoneId={milestone.id}
-                      onDisputed={() => {
-                        void refreshAgreementAfterEvidence()
-                      }}
+                      onDisputed={onTransactionConfirmed}
                       onNotify={(type, message) => {
                         setToast({ type, message })
                       }}
@@ -280,9 +259,7 @@ function AgreementDetail({
                   <MilestoneApproval
                     agreementId={agreement.id}
                     milestoneId={milestone.id}
-                    onApproved={() => {
-                      void refreshAgreementAfterEvidence()
-                    }}
+                    onApproved={onTransactionConfirmed}
                     onNotify={(type, message) => {
                       setToast({ type, message })
                     }}
@@ -291,9 +268,7 @@ function AgreementDetail({
                   <DisputeSubmission
                     agreementId={agreement.id}
                     milestoneId={milestone.id}
-                    onDisputed={() => {
-                      void refreshAgreementAfterEvidence()
-                    }}
+                    onDisputed={onTransactionConfirmed}
                     onNotify={(type, message) => {
                       setToast({ type, message })
                     }}
@@ -305,9 +280,7 @@ function AgreementDetail({
                 <DisputeResolution
                   agreementId={agreement.id}
                   milestoneId={milestone.id}
-                  onResolved={() => {
-                    void refreshAgreementAfterEvidence()
-                  }}
+                  onResolved={onTransactionConfirmed}
                   onNotify={(type, message) => {
                     setToast({ type, message })
                   }}

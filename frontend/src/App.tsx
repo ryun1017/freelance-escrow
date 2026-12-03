@@ -1,7 +1,5 @@
 
 import { useEffect, useState } from 'react'
-import { createWalletClient, custom } from 'viem'
-import 'viem/window'
 import './App.css'
 import Dashboard from './components/Dashboard'
 import CreateAgreement from './pages/CreateAgreement'
@@ -9,10 +7,10 @@ import AgreementDetail from './pages/AgreementDetail'
 import type { Agreement } from './data/mockAgreements'
 import { fetchDashboardAgreements } from './contracts/escrowAdapter'
 import { ESCROW_CHAIN_ID } from './contracts/escrowConfig'
+import { useWallet } from './hooks/useWallet'
 
 function App() {
-  const [account, setAccount] = useState<string | null>(null)
-  const [chainId, setChainId] = useState<number | null>(null)
+  const { account, chainId, loading, error, connectWallet } = useWallet()
   const isWalletConnected = account !== null
 
   const isCorrectNetwork =
@@ -23,8 +21,6 @@ function App() {
     : !isCorrectNetwork
       ? 'Security Warning: Wrong network detected. Switch MetaMask to Hardhat Local (31337).'
       : null
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
 
   const [page, setPage] = useState<
     'dashboard' | 'create' | 'detail'
@@ -75,111 +71,6 @@ function App() {
       active = false
     }
   }, [refreshCount])
-
-  // MetaMask connection
-  useEffect(() => {
-    const provider = window.ethereum
-    if (!provider) return
-
-    let active = true
-
-    async function refreshWallet() {
-      if (!provider) return
-
-      try {
-        const accounts = await provider.request({
-          method: 'eth_accounts',
-        })
-
-        const chain = await provider.request({
-          method: 'eth_chainId',
-        })
-
-        if (!active) return
-
-        setAccount(accounts[0] ?? null)
-        setChainId(
-          accounts.length > 0
-            ? Number.parseInt(chain, 16)
-            : null
-        )
-      } catch {
-        if (active) {
-          setAccount(null)
-          setChainId(null)
-        }
-      }
-    }
-
-    function handleAccountsChanged(accounts: string[]) {
-      setAccount(accounts[0] ?? null)
-
-      if (accounts.length === 0) {
-        setChainId(null)
-      } else {
-        void refreshWallet()
-      }
-    }
-
-    function handleChainChanged(chain: string) {
-      setChainId(Number.parseInt(chain, 16))
-    }
-
-    function handleDisconnect() {
-      setAccount(null)
-      setChainId(null)
-    }
-
-    provider.on('accountsChanged', handleAccountsChanged)
-    provider.on('chainChanged', handleChainChanged)
-    provider.on('disconnect', handleDisconnect)
-
-    void refreshWallet()
-
-    return () => {
-      active = false
-      provider.removeListener('accountsChanged', handleAccountsChanged)
-      provider.removeListener('chainChanged', handleChainChanged)
-      provider.removeListener('disconnect', handleDisconnect)
-    }
-  }, [])
-
-  async function connectWallet() {
-    const provider = window.ethereum
-
-    if (!provider) {
-      setError('MetaMask is not installed.')
-      return
-    }
-
-    setLoading(true)
-    setError('')
-
-    try {
-      const client = createWalletClient({
-        transport: custom(provider),
-      })
-
-      const [address] = await client.requestAddresses()
-
-      if (!address) {
-        throw new Error('No account selected.')
-      }
-
-      const currentChainId = await client.getChainId()
-
-      setAccount(address)
-      setChainId(currentChainId)
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Wallet connection failed'
-      )
-    } finally {
-      setLoading(false)
-    }
-  }
 
   function notifyChainUpdated() {
     setRefreshCount((count) => count + 1)
