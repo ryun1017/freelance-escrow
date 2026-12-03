@@ -9,6 +9,7 @@ import {
   type OnChainAgreementDetail,
 } from '../contracts/escrowDetailAdapter'
 import EvidenceSubmission from '../components/EvidenceSubmission'
+import MilestoneEvidence from '../components/MilestoneEvidence'
 import MilestoneApproval from '../components/MilestoneApproval'
 import DisputeSubmission from '../components/DisputeSubmission'
 import DisputeResolution from '../components/DisputeResolution'
@@ -238,22 +239,7 @@ function AgreementDetail({
               </p>
 
 
-              {milestone.evidenceCID.trim().length > 0 && (
-                <div style={{ overflowWrap: 'anywhere', marginBottom: 16 }}>
-                  <p>
-                    <strong>Evidence CID:</strong>{' '}
-                    {milestone.evidenceCID}
-                  </p>
-
-                  <a
-                    href={`https://gateway.pinata.cloud/ipfs/${encodeURIComponent(milestone.evidenceCID.trim())}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    View Evidence (IPFS)
-                  </a>
-                </div>
-              )}
+              <MilestoneEvidence evidenceCID={milestone.evidenceCID} />
 
 
               {milestone.disputeReason && (

@@ -4,6 +4,7 @@ import 'viem/window'
 import { submitEscrowMilestoneEvidence } from '../contracts/escrowWrite'
 import Toast, { type ToastType } from './Toast'
 import { getTransactionErrorMessage } from '../utils/transactionError'
+import { getIpfsGatewayUrl } from '../utils/ipfsGateway'
 
 
 
@@ -50,17 +51,7 @@ function EvidenceSubmission({
 
   const cidBytes = new TextEncoder().encode(cid.trim()).length
   const validCid = cidBytes >= 1 && cidBytes <= 128
-
-
-  const ipfsCid = cid.trim()
-
-  const isIpfsCid =
-    /^b[a-z2-7]{20,}$/.test(ipfsCid) ||
-    /^Qm[1-9A-HJ-NP-Za-km-z]{44}$/.test(ipfsCid)
-
-  const gatewayUrl = isIpfsCid
-    ? `https://gateway.pinata.cloud/ipfs/${encodeURIComponent(ipfsCid)}`
-    : null
+  const gatewayUrl = getIpfsGatewayUrl(cid.trim())
 
 
 async function handleUpload() {
