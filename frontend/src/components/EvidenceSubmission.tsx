@@ -3,6 +3,7 @@ import { createWalletClient, custom } from 'viem'
 import 'viem/window'
 import { submitEscrowMilestoneEvidence } from '../contracts/escrowWrite'
 import Toast, { type ToastType } from './Toast'
+import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 import { getIpfsGatewayUrl } from '../utils/ipfsGateway'
 
@@ -21,18 +22,16 @@ const ALLOWED_MIME_TYPES = new Set([
 interface EvidenceSubmissionProps {
   agreementId: number
   milestoneId: number
-  onSubmitted: () => void
 }
 
 function EvidenceSubmission({
   agreementId,
   milestoneId,
-  onSubmitted,
 }: EvidenceSubmissionProps) {
   const [cid, setCid] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [isUploading, setIsUploading] = useState(false)
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { busy, isSubmitting, start, isBusy } = useEscrowTransaction('Submit evidence', agreementId, milestoneId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -55,7 +54,7 @@ function EvidenceSubmission({
 
 
 async function handleUpload() {
-  if (!selectedFile || uploadRequestRef.current || isUploading || isSubmitting) return
+  if (!selectedFile || uploadRequestRef.current || isUploading || isBusy()) return
 
   const file = selectedFile
 
@@ -199,7 +198,7 @@ async function handleUpload() {
   }
 
   async function handleSubmit() {
-    if (uploadRequestRef.current || isUploading || isSubmitting) return
+    if (uploadRequestRef.current || isUploading || busy) return
 
     const trimmedCid = cid.trim()
 
@@ -208,16 +207,14 @@ async function handleUpload() {
       return
     }
 
-    setIsSubmitting(true)
+    const result = start((account) => submitEscrowMilestoneEvidence(agreementId, milestoneId, trimmedCid, account))
+    if (!result) return
     setMessage('Preparing transaction. Confirm in MetaMask.')
     setTransactionHash('')
 
     try {
-      const hash = await submitEscrowMilestoneEvidence(
-        agreementId,
-        milestoneId,
-        trimmedCid
-      )
+      const hash = await result
+      if (!hash) return
 
       setTransactionHash(hash)
       setMessage('Evidence submitted successfully! Transaction confirmed.')
@@ -225,8 +222,6 @@ async function handleUpload() {
         type: 'success',
         message: 'Evidence submitted successfully! Transaction confirmed.',
       })
-      // Refresh Agreement Detail after transaction confirmation
-      onSubmitted()
     } catch (err) {
       console.error('Evidence submission failed:', err)
 
@@ -238,8 +233,6 @@ async function handleUpload() {
         type: 'error',
         message: friendlyMessage,
       })
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -271,9 +264,9 @@ async function handleUpload() {
         id={`evidence-file-${agreementId}-${milestoneId}`}
         type="file"
         accept=".txt,.pdf,.png,.jpg,.jpeg,.json,.zip"
-        disabled={isUploading || isSubmitting}
+        disabled={isUploading || busy}
         onChange={(event) => {
-          if (uploadRequestRef.current || isSubmitting) return
+          if (uploadRequestRef.current || isBusy()) return
 
           const file = event.target.files?.[0] ?? null
           setCid('')
@@ -308,7 +301,7 @@ async function handleUpload() {
       <button
         type="button"
         onClick={handleUpload}
-        disabled={!selectedFile || isUploading || isSubmitting}
+        disabled={!selectedFile || isUploading || busy}
         style={{
           display: 'block',
           marginTop: 10,
@@ -338,7 +331,7 @@ async function handleUpload() {
         type="text"
         value={cid}
         onChange={(e) => {
-          if (uploadRequestRef.current || isSubmitting) return
+          if (uploadRequestRef.current || isBusy()) return
 
           setCid(e.target.value)
           setSelectedFile(null)
@@ -348,7 +341,7 @@ async function handleUpload() {
           setToast(null)
         }}
         placeholder="Enter IPFS CID or local test CID"
-        disabled={isUploading || isSubmitting}
+        disabled={isUploading || busy}
         style={{
           display: 'block',
           width: '100%',
@@ -384,7 +377,7 @@ async function handleUpload() {
       <button
         type="button"
         onClick={handleSubmit}
-        disabled={isSubmitting || isUploading || !validCid}
+        disabled={busy || isUploading || !validCid}
         style={{ padding: '10px 14px', marginTop: 8 }}
       >
         {isSubmitting

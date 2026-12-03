@@ -2,37 +2,38 @@
 import { useState } from 'react'
 import { cancelEscrowAgreement } from '../contracts/escrowWrite'
 import type { ToastType } from './Toast'
+import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 
 interface AgreementCancellationProps {
   agreementId: number
   totalDepositedEth: string
-  onCancelled: () => void
   onNotify: (type: ToastType, message: string) => void
 }
 
 function AgreementCancellation({
   agreementId,
   totalDepositedEth,
-  onCancelled,
   onNotify,
 }: AgreementCancellationProps) {
   const [showConfirmation, setShowConfirmation] = useState(false)
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { busy, isSubmitting, start } = useEscrowTransaction('Cancel and refund', agreementId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
 
   async function handleCancelAgreement() {
-    if (!showConfirmation || isSubmitting) {
+    if (!showConfirmation || busy) {
       return
     }
 
-    setIsSubmitting(true)
+    const result = start((account) => cancelEscrowAgreement(agreementId, account))
+    if (!result) return
     setMessage('Preparing cancellation. Confirm in MetaMask.')
     setTransactionHash('')
 
     try {
-      const hash = await cancelEscrowAgreement(agreementId)
+      const hash = await result
+      if (!hash) return
 
       setTransactionHash(hash)
 
@@ -44,7 +45,6 @@ function AgreementCancellation({
       onNotify('success', successMessage)
 
       setShowConfirmation(false)
-      onCancelled()
     } catch (err) {
       console.error('Agreement cancellation failed:', err)
 
@@ -53,8 +53,6 @@ function AgreementCancellation({
       setMessage(`Cancellation failed: ${friendlyMessage}`)
 
       onNotify('error', friendlyMessage)
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -88,7 +86,7 @@ function AgreementCancellation({
       {!showConfirmation && !transactionHash && (
         <button
           type="button"
-          disabled={isSubmitting}
+          disabled={busy}
           onClick={() => {
             setShowConfirmation(true)
             setMessage('')
@@ -119,7 +117,7 @@ function AgreementCancellation({
           >
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={busy}
               onClick={() => {
                 void handleCancelAgreement()
               }}
@@ -131,7 +129,7 @@ function AgreementCancellation({
 
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={busy}
               onClick={() => {
                 setShowConfirmation(false)
                 setMessage('')

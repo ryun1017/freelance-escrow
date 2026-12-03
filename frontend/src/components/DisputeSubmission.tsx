@@ -2,23 +2,22 @@
 import { useState } from 'react'
 import { raiseEscrowDispute } from '../contracts/escrowWrite'
 import type { ToastType } from './Toast'
+import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 
 interface DisputeSubmissionProps {
   agreementId: number
   milestoneId: number
-  onDisputed: () => void
   onNotify: (type: ToastType, message: string) => void
 }
 
 function DisputeSubmission({
   agreementId,
   milestoneId,
-  onDisputed,
   onNotify,
 }: DisputeSubmissionProps) {
   const [reason, setReason] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { busy, isSubmitting, start } = useEscrowTransaction('Raise dispute', agreementId, milestoneId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
 
@@ -30,30 +29,21 @@ function DisputeSubmission({
     reasonBytes > 0 && reasonBytes <= 500
 
   async function handleSubmit() {
-    if (isSubmitting || !isValidReason) return
+    if (busy || !isValidReason) return
 
-    setIsSubmitting(true)
+    const result = start((account) => raiseEscrowDispute(agreementId, milestoneId, reason, account))
+    if (!result) return
     setMessage('Preparing dispute. Confirm in MetaMask.')
     setTransactionHash('')
 
     try {
-      const hash = await raiseEscrowDispute(
-        agreementId,
-        milestoneId,
-        reason
-      )
+      const hash = await result
+      if (!hash) return
 
-    setTransactionHash(hash)
-    setMessage(
-      'Dispute raised successfully! Transaction confirmed.'
-    )
-
-    onNotify(
-      'success',
-      'Dispute raised successfully! Transaction confirmed.'
-    )
-
-    onDisputed()
+      const successMessage = 'Dispute raised successfully! Transaction confirmed.'
+      setTransactionHash(hash)
+      setMessage(successMessage)
+      onNotify('success', successMessage)
     } catch (err) {
       console.error('Dispute submission failed:', err)
 
@@ -62,8 +52,6 @@ function DisputeSubmission({
       setMessage(`Dispute failed: ${friendlyMessage}`)
 
       onNotify('error', friendlyMessage)
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -95,7 +83,7 @@ function DisputeSubmission({
         onChange={(e) => setReason(e.target.value)}
         placeholder="Explain why you are raising this dispute..."
         rows={4}
-        disabled={isSubmitting}
+        disabled={busy}
         style={{
           display: 'block',
           width: '100%',
@@ -114,7 +102,7 @@ function DisputeSubmission({
       <button
         type="button"
         onClick={handleSubmit}
-        disabled={isSubmitting || !isValidReason}
+        disabled={busy || !isValidReason}
         style={{
           padding: '10px 14px',
           borderRadius: 8,

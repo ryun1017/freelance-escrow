@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import './App.css'
 import Dashboard from './components/Dashboard'
 import CreateAgreement from './pages/CreateAgreement'
@@ -8,6 +8,8 @@ import type { Agreement } from './data/mockAgreements'
 import { fetchDashboardAgreements } from './contracts/escrowAdapter'
 import { ESCROW_CHAIN_ID } from './contracts/escrowConfig'
 import { useWallet } from './hooks/useWallet'
+import { EscrowTransactionsContext, useAppTransactions } from './hooks/useEscrowTransaction'
+import type { TransactionScope } from './contracts/escrowTransactions'
 
 function App() {
   const { account, chainId, loading, error, connectWallet } = useWallet()
@@ -34,6 +36,16 @@ function App() {
   const [agreementsLoading, setAgreementsLoading] = useState(true)
   const [agreementsError, setAgreementsError] = useState('')
   const [refreshCount, setRefreshCount] = useState(0)
+  const [detailVersions, setDetailVersions] = useState<Record<number, number>>({})
+
+  const notifyChainUpdated = useCallback(({ agreementId }: TransactionScope) => {
+    setRefreshCount((count) => count + 1)
+    if (agreementId !== undefined) {
+      setDetailVersions((versions) => ({ ...versions, [agreementId]: (versions[agreementId] ?? 0) + 1 }))
+    }
+  }, [])
+  const transactions = useAppTransactions(notifyChainUpdated)
+  const { pending } = transactions
 
   // Read real agreements from Hardhat
   useEffect(() => {
@@ -71,10 +83,6 @@ function App() {
       active = false
     }
   }, [refreshCount])
-
-  function notifyChainUpdated() {
-    setRefreshCount((count) => count + 1)
-  }
 
   const networkName =
     chainId === 31337 ? 'Anvil / Hardhat Local'
@@ -126,6 +134,25 @@ function App() {
         <p role="alert" style={{ color: 'red' }}>
           {error}
         </p>
+      )}
+
+      {pending && (
+        <section aria-label="Pending escrow transaction">
+          <p role="status">
+            {pending.scope.operation}
+            {pending.scope.agreementId !== undefined && ` · Agreement #${pending.scope.agreementId}`}
+            {' — '}
+            {pending.phase === 'signing'
+              ? 'Preparing transaction or awaiting MetaMask confirmation.'
+              : pending.phase === 'confirming'
+                ? 'Waiting for an on-chain receipt.'
+                : 'Receipt unavailable. Check MetaMask activity or retry the receipt check.'}
+          </p>
+          {pending.phase !== 'signing' && <p style={{ overflowWrap: 'anywhere' }}>{pending.hash}</p>}
+          {pending.phase === 'unverified' && (
+            <button type="button" onClick={transactions.retryReceipt}>Check Receipt Again</button>
+          )}
+        </section>
       )}
 
       <nav
@@ -200,44 +227,40 @@ function App() {
             )}
         </section>
       )}
-      {page === 'create' && (
-        isCorrectNetwork ? (
-              <CreateAgreement
-                clientAddress={account}
-                onCreated={notifyChainUpdated}
-              />
-        ) : (
-          <p role="alert" style={{ color: '#b45309' }}>
-            Security Mode: Connect MetaMask to Hardhat Local (31337)
-            before creating an agreement.
-          </p>
-        )
-      )}
-      {page === 'detail' && selectedAgreementId !== null && (
-        isCorrectNetwork ? (
-          <AgreementDetail
-            agreementId={selectedAgreementId}
-            connectedAccount={account}
-            connectedChainId={chainId}
-            refreshVersion={refreshCount}
-            onTransactionConfirmed={notifyChainUpdated}
-            onBack={() => setPage('dashboard')}
-          />
-        ) : (
-          <section role="alert" style={{ marginTop: 24 }}>
-            <p style={{ color: '#b45309' }}>
-              Security Mode: Agreement transactions are disabled.
-              Switch MetaMask to Hardhat Local (31337).
+      <EscrowTransactionsContext value={{ ...transactions, account, chainId }}>
+        {page === 'create' && (
+          isCorrectNetwork ? (
+            <CreateAgreement key={account} clientAddress={account} />
+          ) : (
+            <p role="alert" style={{ color: '#b45309' }}>
+              Security Mode: Connect MetaMask to Hardhat Local (31337)
+              before creating an agreement.
             </p>
-            <button
-              type="button"
-              onClick={() => setPage('dashboard')}
-            >
-              Back to Dashboard
-            </button>
-          </section>
-        )
-      )}
+          )
+        )}
+        {page === 'detail' && selectedAgreementId !== null && (
+          isCorrectNetwork ? (
+            <AgreementDetail
+              key={`${account}:${selectedAgreementId}`}
+              agreementId={selectedAgreementId}
+              connectedAccount={account}
+              connectedChainId={chainId}
+              refreshVersion={detailVersions[selectedAgreementId] ?? 0}
+              onBack={() => setPage('dashboard')}
+            />
+          ) : (
+            <section role="alert" style={{ marginTop: 24 }}>
+              <p style={{ color: '#b45309' }}>
+                Security Mode: Agreement transactions are disabled.
+                Switch MetaMask to Hardhat Local (31337).
+              </p>
+              <button type="button" onClick={() => setPage('dashboard')}>
+                Back to Dashboard
+              </button>
+            </section>
+          )
+        )}
+      </EscrowTransactionsContext>
     </main>
   )
 }

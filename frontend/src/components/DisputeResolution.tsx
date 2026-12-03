@@ -2,12 +2,12 @@
 import { useState } from 'react'
 import { resolveEscrowDispute } from '../contracts/escrowWrite'
 import type { ToastType } from './Toast'
+import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 
 interface DisputeResolutionProps {
   agreementId: number
   milestoneId: number
-  onResolved: () => void
   onNotify: (type: ToastType, message: string) => void
 }
 
@@ -16,31 +16,29 @@ type ResolutionChoice = 'PAY' | 'REFUND'
 function DisputeResolution({
   agreementId,
   milestoneId,
-  onResolved,
   onNotify,
 }: DisputeResolutionProps) {
   const [choice, setChoice] =
     useState<ResolutionChoice | null>(null)
 
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { busy, isSubmitting, start } = useEscrowTransaction('Resolve dispute', agreementId, milestoneId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
 
   async function handleResolve() {
-    if (!choice || isSubmitting) {
+    if (!choice || busy) {
       return
     }
 
-    setIsSubmitting(true)
+    const result = start((account) => resolveEscrowDispute(agreementId, milestoneId, choice === 'PAY', account))
+    if (!result) return
     setMessage('Preparing resolution. Confirm in MetaMask.')
     setTransactionHash('')
 
     try {
-      const hash = await resolveEscrowDispute(
-        agreementId,
-        milestoneId,
-        choice === 'PAY'
-      )
+      const hash = await result
+      if (!hash) return
+
       setTransactionHash(hash)
 
       const successMessage =
@@ -53,7 +51,6 @@ function DisputeResolution({
       onNotify('success', successMessage)
 
       setChoice(null)
-      onResolved()
     } catch (err) {
       console.error('Dispute resolution failed:', err)
 
@@ -62,8 +59,6 @@ function DisputeResolution({
       setMessage(`Resolution failed: ${friendlyMessage}`)
 
       onNotify('error', friendlyMessage)
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -93,7 +88,7 @@ function DisputeResolution({
         >
           <button
             type="button"
-            disabled={isSubmitting}
+            disabled={busy}
             onClick={() => {
               setChoice('PAY')
               setMessage('')
@@ -104,7 +99,7 @@ function DisputeResolution({
 
           <button
             type="button"
-            disabled={isSubmitting}
+            disabled={busy}
             onClick={() => {
               setChoice('REFUND')
               setMessage('')
@@ -139,7 +134,7 @@ function DisputeResolution({
           >
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={busy}
               onClick={() => {
                 void handleResolve()
               }}
@@ -151,7 +146,7 @@ function DisputeResolution({
 
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={busy}
               onClick={() => {
                 setChoice(null)
                 setMessage('')

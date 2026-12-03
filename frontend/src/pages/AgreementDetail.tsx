@@ -24,7 +24,6 @@ interface AgreementDetailProps {
   connectedAccount: string | null
   connectedChainId: number | null
   refreshVersion: number
-  onTransactionConfirmed: () => void
 }
 
 function AgreementDetail({
@@ -33,7 +32,6 @@ function AgreementDetail({
   connectedAccount,
   connectedChainId,
   refreshVersion,
-  onTransactionConfirmed,
 }: AgreementDetailProps) {
   const context = useMemo(
     () => ({ agreementId, connectedAccount, connectedChainId }),
@@ -188,7 +186,6 @@ function AgreementDetail({
               <AgreementCancellation
                 agreementId={agreement.id}
                 totalDepositedEth={String(agreement.totalDepositedEth)}
-                onCancelled={onTransactionConfirmed}
                 onNotify={(type, message) => {
                   setToast({ type, message })
                 }}
@@ -239,14 +236,12 @@ function AgreementDetail({
                   <EvidenceSubmission
                     agreementId={agreement.id}
                     milestoneId={milestone.id}
-                    onSubmitted={onTransactionConfirmed}
                   />
 
                   {milestone.status === 'SUBMITTED' && (
                     <DisputeSubmission
                       agreementId={agreement.id}
                       milestoneId={milestone.id}
-                      onDisputed={onTransactionConfirmed}
                       onNotify={(type, message) => {
                         setToast({ type, message })
                       }}
@@ -259,7 +254,6 @@ function AgreementDetail({
                   <MilestoneApproval
                     agreementId={agreement.id}
                     milestoneId={milestone.id}
-                    onApproved={onTransactionConfirmed}
                     onNotify={(type, message) => {
                       setToast({ type, message })
                     }}
@@ -268,7 +262,6 @@ function AgreementDetail({
                   <DisputeSubmission
                     agreementId={agreement.id}
                     milestoneId={milestone.id}
-                    onDisputed={onTransactionConfirmed}
                     onNotify={(type, message) => {
                       setToast({ type, message })
                     }}
@@ -280,7 +273,6 @@ function AgreementDetail({
                 <DisputeResolution
                   agreementId={agreement.id}
                   milestoneId={milestone.id}
-                  onResolved={onTransactionConfirmed}
                   onNotify={(type, message) => {
                     setToast({ type, message })
                   }}

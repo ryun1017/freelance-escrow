@@ -52,6 +52,9 @@ const applicationMessages = new Set([
   'Only SUBMITTED milestones can be approved.',
   'Only SUBMITTED milestones can be disputed.',
   'Insufficient escrow funds.',
+  'The escrow transaction reverted on-chain.',
+  'The pending transaction was cancelled on-chain.',
+  'A different transaction replaced the pending escrow transaction.',
 ])
 
 function customMessage(name: unknown): string | undefined {

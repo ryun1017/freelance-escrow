@@ -2,37 +2,35 @@
 import { useState } from 'react'
 import { approveEscrowMilestone } from '../contracts/escrowWrite'
 import type { ToastType } from './Toast'
+import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 
 interface MilestoneApprovalProps {
   agreementId: number
   milestoneId: number
-  onApproved: () => void
   onNotify: (type: ToastType, message: string) => void
 }
 
 function MilestoneApproval({
   agreementId,
   milestoneId,
-  onApproved,
   onNotify,
 }: MilestoneApprovalProps) {
-  const [isApproving, setIsApproving] = useState(false)
+  const { busy, isSubmitting: isApproving, start } = useEscrowTransaction('Approve milestone', agreementId, milestoneId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
 
   async function handleApprove() {
-    if (isApproving) return
+    if (busy) return
 
-    setIsApproving(true)
+    const result = start((account) => approveEscrowMilestone(agreementId, milestoneId, account))
+    if (!result) return
     setMessage('Preparing approval. Confirm in MetaMask.')
     setTransactionHash('')
 
     try {
-      const hash = await approveEscrowMilestone(
-        agreementId,
-        milestoneId
-      )
+      const hash = await result
+      if (!hash) return
 
       setTransactionHash(hash)
       setMessage(
@@ -44,8 +42,6 @@ function MilestoneApproval({
         'Milestone approved and payment confirmed!'
       )
 
-      // Reload the Agreement after payment
-      onApproved()
     } catch (err) {
       console.error('Milestone approval failed:', err)
 
@@ -54,8 +50,6 @@ function MilestoneApproval({
       setMessage(`Approval failed: ${friendlyMessage}`)
 
       onNotify('error', friendlyMessage)
-    } finally {
-      setIsApproving(false)
     }
   }
 
@@ -78,7 +72,7 @@ function MilestoneApproval({
       <button
         type="button"
         onClick={handleApprove}
-        disabled={isApproving}
+        disabled={busy}
         style={{
           padding: '10px 14px',
           borderRadius: 8,

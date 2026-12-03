@@ -4,7 +4,9 @@ import {
   custom,
   isAddress,
   parseEther,
+  type Address,
   type Hash,
+  type WalletClient,
 } from 'viem'
 import 'viem/window'
 import { escrowAbi } from './escrowAbi'
@@ -13,6 +15,17 @@ import {
   ESCROW_CHAIN_ID,
   ESCROW_CONTRACT_ADDRESS,
 } from './escrowConfig'
+
+async function requireWalletAccount(
+  walletClient: Pick<WalletClient, 'getAddresses'>,
+  expectedAccount: string,
+): Promise<Address> {
+  const [account] = await walletClient.getAddresses()
+  if (!account || account.toLowerCase() !== expectedAccount.toLowerCase()) {
+    throw new Error('Connected MetaMask account has changed.')
+  }
+  return account
+}
 
 interface CreateEscrowParams {
   clientAddress: string | null
@@ -99,14 +112,7 @@ export async function createEscrowAgreement(
     transport: custom(provider),
   })
 
-  const [account] = await walletClient.requestAddresses()
-
-  if (
-    !account ||
-    account.toLowerCase() !== params.clientAddress.toLowerCase()
-  ) {
-    throw new Error('Connected MetaMask account has changed.')
-  }
+  const account = await requireWalletAccount(walletClient, params.clientAddress)
 
   const walletChainId = await walletClient.getChainId()
   const rpcChainId = await escrowPublicClient.getChainId()
@@ -141,23 +147,15 @@ export async function createEscrowAgreement(
     value: totalWei,
   })
 
-  const hash = await walletClient.writeContract(request)
-
-  const receipt = await escrowPublicClient.waitForTransactionReceipt({
-    hash,
-  })
-
-  if (receipt.status !== 'success') {
-    throw new Error('Agreement transaction reverted.')
-  }
-
-  return hash
+  await requireWalletAccount(walletClient, account)
+  return walletClient.writeContract(request)
 }
 
 export async function submitEscrowMilestoneEvidence(
   agreementId: number,
   milestoneId: number,
-  cid: string
+  cid: string,
+  expectedAccount: string
 ): Promise<Hash> {
   // 1. Validate Agreement and Milestone IDs
   if (!Number.isSafeInteger(agreementId) || agreementId < 1) {
@@ -191,11 +189,7 @@ export async function submitEscrowMilestoneEvidence(
     transport: custom(provider),
   })
 
-  const [account] = await walletClient.requestAddresses()
-
-  if (!account) {
-    throw new Error('Please connect your MetaMask wallet.')
-  }
+  const account = await requireWalletAccount(walletClient, expectedAccount)
 
   // 4. Verify network
   const walletChainId = await walletClient.getChainId()
@@ -285,25 +279,15 @@ export async function submitEscrowMilestoneEvidence(
   })
 
   // 9. Request MetaMask transaction signature
-  const hash = await walletClient.writeContract(request)
-
-  // 10. Wait for transaction confirmation
-  const receipt =
-    await escrowPublicClient.waitForTransactionReceipt({
-      hash,
-    })
-
-  if (receipt.status !== 'success') {
-    throw new Error('Evidence submission transaction reverted.')
-  }
-
-  return hash
+  await requireWalletAccount(walletClient, account)
+  return walletClient.writeContract(request)
 }
 
 
 export async function approveEscrowMilestone(
   agreementId: number,
-  milestoneId: number
+  milestoneId: number,
+  expectedAccount: string
 ): Promise<Hash> {
   // 1. Validate IDs
   if (!Number.isSafeInteger(agreementId) || agreementId < 1) {
@@ -330,11 +314,7 @@ export async function approveEscrowMilestone(
     transport: custom(provider),
   })
 
-  const [account] = await walletClient.requestAddresses()
-
-  if (!account) {
-    throw new Error('Please connect your MetaMask wallet.')
-  }
+  const account = await requireWalletAccount(walletClient, expectedAccount)
 
   // 3. Verify network
   const walletChainId = await walletClient.getChainId()
@@ -435,25 +415,15 @@ export async function approveEscrowMilestone(
   })
 
   // 10. Request MetaMask confirmation
-  const hash = await walletClient.writeContract(request)
-
-  // 11. Wait for transaction receipt
-  const receipt =
-    await escrowPublicClient.waitForTransactionReceipt({
-      hash,
-    })
-
-  if (receipt.status !== 'success') {
-    throw new Error('Milestone approval transaction reverted.')
-  }
-
-  return hash
+  await requireWalletAccount(walletClient, account)
+  return walletClient.writeContract(request)
 }
 
 export async function raiseEscrowDispute(
   agreementId: number,
   milestoneId: number,
-  reason: string
+  reason: string,
+  expectedAccount: string
 ): Promise<Hash> {
   // 1. Validate Agreement and Milestone IDs
   if (!Number.isSafeInteger(agreementId) || agreementId < 1) {
@@ -488,11 +458,7 @@ export async function raiseEscrowDispute(
     transport: custom(provider),
   })
 
-  const [account] = await walletClient.requestAddresses()
-
-  if (!account) {
-    throw new Error('Please connect your MetaMask wallet.')
-  }
+  const account = await requireWalletAccount(walletClient, expectedAccount)
 
   // 4. Verify network
   const walletChainId = await walletClient.getChainId()
@@ -586,25 +552,15 @@ export async function raiseEscrowDispute(
   })
 
   // 11. Request MetaMask confirmation
-  const hash = await walletClient.writeContract(request)
-
-  // 12. Wait for transaction confirmation
-  const receipt =
-    await escrowPublicClient.waitForTransactionReceipt({
-      hash,
-    })
-
-  if (receipt.status !== 'success') {
-    throw new Error('Dispute transaction reverted.')
-  }
-
-  return hash
+  await requireWalletAccount(walletClient, account)
+  return walletClient.writeContract(request)
 }
 
 export async function resolveEscrowDispute(
   agreementId: number,
   milestoneId: number,
-  releaseToFreelancer: boolean
+  releaseToFreelancer: boolean,
+  expectedAccount: string
 ): Promise<Hash> {
   // 1. Validate IDs
   if (!Number.isSafeInteger(agreementId) || agreementId < 1) {
@@ -631,11 +587,7 @@ export async function resolveEscrowDispute(
     transport: custom(provider),
   })
 
-  const [account] = await walletClient.requestAddresses()
-
-  if (!account) {
-    throw new Error('Please connect your MetaMask wallet.')
-  }
+  const account = await requireWalletAccount(walletClient, expectedAccount)
 
   // 3. Verify network
   const walletChainId = await walletClient.getChainId()
@@ -702,23 +654,13 @@ export async function resolveEscrowDispute(
     })
 
   // 7. Request MetaMask confirmation
-  const hash = await walletClient.writeContract(request)
-
-  // 8. Wait for transaction confirmation
-  const receipt =
-    await escrowPublicClient.waitForTransactionReceipt({
-      hash,
-    })
-
-  if (receipt.status !== 'success') {
-    throw new Error('Dispute resolution transaction reverted.')
-  }
-
-  return hash
+  await requireWalletAccount(walletClient, account)
+  return walletClient.writeContract(request)
 }
 
 export async function cancelEscrowAgreement(
-  agreementId: number
+  agreementId: number,
+  expectedAccount: string
 ): Promise<Hash> {
   // 1. Validate Agreement ID
   if (!Number.isSafeInteger(agreementId) || agreementId < 1) {
@@ -741,11 +683,7 @@ export async function cancelEscrowAgreement(
     transport: custom(provider),
   })
 
-  const [account] = await walletClient.requestAddresses()
-
-  if (!account) {
-    throw new Error('Please connect your MetaMask wallet.')
-  }
+  const account = await requireWalletAccount(walletClient, expectedAccount)
 
   // 3. Verify network
   const walletChainId = await walletClient.getChainId()
@@ -808,21 +746,8 @@ export async function cancelEscrowAgreement(
     })
 
   // 7. Request MetaMask confirmation
-  const hash = await walletClient.writeContract(request)
-
-  // 8. Wait for transaction confirmation
-  const receipt =
-    await escrowPublicClient.waitForTransactionReceipt({
-      hash,
-    })
-
-  if (receipt.status !== 'success') {
-    throw new Error(
-      'Agreement cancellation transaction reverted.'
-    )
-  }
-
-  return hash
+  await requireWalletAccount(walletClient, account)
+  return walletClient.writeContract(request)
 }
 
 

@@ -4,6 +4,7 @@ import { formatEther, isAddress, parseEther } from 'viem'
 import './CreateAgreement.css'
 import { createEscrowAgreement } from '../contracts/escrowWrite'
 import Toast, { type ToastType } from '../components/Toast'
+import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 
 interface MilestoneInput {
@@ -14,12 +15,10 @@ interface MilestoneInput {
 
 interface CreateAgreementProps {
   clientAddress: string | null
-  onCreated: () => void
 }
 
 function CreateAgreement({
   clientAddress,
-  onCreated,
 }: CreateAgreementProps) {
   const [projectTitle, setProjectTitle] = useState('')
   const [freelancer, setFreelancer] = useState('')
@@ -31,7 +30,7 @@ function CreateAgreement({
 
   const [nextId, setNextId] = useState(2)
   const [message, setMessage] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { busy, isSubmitting, start } = useEscrowTransaction('Create agreement')
   const [transactionHash, setTransactionHash] = useState('')
   const [toast, setToast] = useState<{
     type: ToastType
@@ -94,27 +93,28 @@ function removeMilestone(id: number) {
 
 
 async function submitAgreement() {
-  if (isSubmitting) return
+  if (busy) return
 
-  setIsSubmitting(true)
+  const result = start((account) => createEscrowAgreement({
+    clientAddress: account,
+    projectTitle,
+    freelancer,
+    arbiter,
+    milestones: milestones.map((item) => ({
+      title: item.title,
+      amount: item.amount,
+    })),
+  }))
+  if (!result) return
   setTransactionHash('')
   setToast(null)
   setMessage('Preparing transaction. Please confirm in MetaMask.')
 
   try {
-    const hash = await createEscrowAgreement({
-      clientAddress,
-      projectTitle,
-      freelancer,
-      arbiter,
-      milestones: milestones.map((item) => ({
-        title: item.title,
-        amount: item.amount,
-      })),
-    })
+    const hash = await result
+    if (!hash) return
 
     setTransactionHash(hash)
-    onCreated()
 
     const successMessage =
       'Agreement created successfully on Hardhat Local! Transaction confirmed.'
@@ -136,8 +136,6 @@ async function submitAgreement() {
       type: 'error',
       message: friendlyMessage,
     })
-  } finally {
-    setIsSubmitting(false)
   }
 }
 
@@ -306,7 +304,7 @@ if (
       <button
         type="button"
         onClick={previewAgreement}
-        disabled={isSubmitting}
+        disabled={busy}
       >
         Preview Agreement
       </button>
@@ -314,7 +312,7 @@ if (
       <button
         type="button"
         onClick={submitAgreement}
-        disabled={isSubmitting}
+        disabled={busy}
         style={{ marginLeft: 12 }}
       >
         {isSubmitting
