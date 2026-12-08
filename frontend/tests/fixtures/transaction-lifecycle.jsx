@@ -1,6 +1,7 @@
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { formatEther, TransactionReceiptNotFoundError } from 'viem'
+import '../../src/index.css'
 import App from '../../src/App'
 import { setTransactionRpc } from './transaction-rpc'
 
@@ -27,7 +28,7 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function scenario(name, run) { scenarios.push({ name, run }) }
+function scenario(name, run, viewportWidth) { scenarios.push({ name, run, viewportWidth }) }
 
 const operations = [
   ['create', client, 0, 'Create On-Chain Agreement', 'createAgreement'],
@@ -38,9 +39,20 @@ const operations = [
   ['cancel', client, 0, 'Confirm Cancellation On-Chain', 'cancelAndRefund'],
 ]
 
-async function runScenario({ name, run }) {
-  const container = document.createElement('div')
-  document.body.append(container)
+async function runScenario({ name, run, viewportWidth }) {
+  let frame
+  if (viewportWidth) {
+    frame = document.createElement('iframe')
+    frame.width = String(viewportWidth)
+    frame.height = '1800'
+    frame.style.border = '0'
+    frame.style.colorScheme = 'dark'
+    document.body.append(frame)
+    frame.contentDocument.head.append(document.querySelector('[data-fixture-styles]').cloneNode(true))
+  }
+  const page = frame?.contentDocument ?? document
+  const container = page.createElement('div')
+  page.body.append(container)
   const root = createRoot(container)
   const state = { account: client, chain: local, agreementState: 0, milestone: 0, deposited: 2n * 10n ** 18n, released: 0n, refunded: 0n }
   const currentMilestoneStates = () => state.milestones ?? [state.milestone]
@@ -198,6 +210,7 @@ async function runScenario({ name, run }) {
     await update(() => root.unmount())
     delete window.ethereum
     container.remove()
+    frame?.remove()
   }
 }
 
@@ -562,6 +575,92 @@ scenario('account change during simulation prevents sending the old wallet reque
   await f.update(() => f.state.simulation.resolve())
   check(f.sends.length === 0 && !f.pending() && !f.toast('error'), 'Old simulation sent or notified after an account switch')
 })
+
+function luminance(color) {
+  const channels = color.match(/\d+(?:\.\d+)?/g).slice(0, 3).map((channel) => {
+    const value = Number(channel) / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+}
+
+for (const width of [1440, 1024, 768, 390]) {
+  scenario(`shell: ${width}px stays responsive and light with dark OS preference`, async (f) => {
+    const page = f.container.ownerDocument
+    const view = page.defaultView
+    const get = (selector) => {
+      const element = f.container.querySelector(selector)
+      check(element, `Missing shell element: ${selector}`)
+      return element
+    }
+    const style = (element, pseudo) => view.getComputedStyle(element, pseudo)
+    const checkContrast = (selector, surface, pseudo) => {
+      const levels = [luminance(style(get(selector), pseudo).color), luminance(style(get(surface)).backgroundColor)]
+      const ratio = (Math.max(...levels) + 0.05) / (Math.min(...levels) + 0.05)
+      check(ratio >= 4.5, `${selector} contrast is ${ratio.toFixed(2)}:1`)
+    }
+    const checkFit = (screen) => {
+      check(page.documentElement.scrollWidth <= page.documentElement.clientWidth, `${screen} overflows at ${width}px`)
+    }
+
+    f.state.evidence = ['bafybeihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku']
+    await f.start(operations[2])
+    check(view.innerWidth === width, `Fixture viewport was ${view.innerWidth}px instead of ${width}px`)
+    check(view.matchMedia('(prefers-color-scheme: dark)').matches, 'Fixture did not emulate a dark color scheme')
+    check(style(page.documentElement).colorScheme === 'light' &&
+      style(page.documentElement).backgroundColor === 'rgb(248, 250, 252)', 'Dark preference changed the design theme')
+    check(get('h1').textContent === 'Agreement #1' && get('.milestone-card').textContent.includes(f.state.evidence[0]),
+      'Detail title or evidence is missing')
+    check(get('nav [aria-current="location"]').textContent === 'Dashboard', 'Detail lost its current navigation section')
+    checkContrast('.milestone-card h4', '.milestone-card')
+    checkContrast('.milestone-card a', '.milestone-card')
+    checkContrast('textarea', 'textarea', '::placeholder')
+    const reason = get('textarea')
+    reason.focus()
+    check(reason.matches(':focus-visible') && style(reason).outlineStyle === 'solid', 'Text field lacks a visible focus ring')
+    checkFit('Agreement Detail')
+
+    await f.click('Approve & Pay On-Chain')
+    await f.broadcast()
+    check(get('.transaction-banner code').textContent === hash, 'Pending hash is missing')
+    checkContrast('.transaction-banner p', '.transaction-banner')
+    checkFit('Transaction banner')
+    await f.mined('reverted')
+    checkContrast('.escrow-toast p', '.escrow-toast')
+    checkFit('Error notification')
+
+    await f.click('Back to Dashboard')
+    const nav = get('nav[aria-label="Main navigation"]')
+    const menu = f.button('Menu')
+    const sidebar = get('.app-sidebar').getBoundingClientRect()
+    const main = get('main').getBoundingClientRect()
+    check(width > 900 ? sidebar.width >= 220 && sidebar.width <= 240 && main.left >= sidebar.right
+      : main.top >= sidebar.bottom, 'Shell columns did not respond to the viewport')
+    check(nav.querySelector('[aria-current="page"]').textContent === 'Dashboard', 'Dashboard active state is missing')
+    checkContrast('.stat-card p', '.stat-card')
+    checkContrast('.wallet-network .status-badge', '.wallet-network .status-badge')
+    checkFit('Dashboard')
+
+    if (width === 390) {
+      check(style(nav).display === 'none' && menu.getAttribute('aria-expanded') === 'false', 'Mobile menu started open')
+      await f.click('Menu')
+      check(style(nav).display !== 'none' && menu.getAttribute('aria-expanded') === 'true', 'Mobile menu did not expose navigation')
+    } else {
+      check(style(nav).display !== 'none' && style(menu).display === 'none', 'Persistent navigation is unavailable')
+    }
+
+    await f.click('Create Agreement')
+    check(get('h1').textContent === 'Create Agreement', 'Create page did not open')
+    check(nav.querySelector('[aria-current="page"]').textContent === 'Create Agreement', 'Create active state is missing')
+    if (width === 390) check(page.activeElement === menu && style(nav).display === 'none', 'Mobile menu did not close and restore focus')
+    const project = get('#create-project-title')
+    check(project.labels[0]?.textContent === 'Project Title', 'Create field label is not associated')
+    checkContrast('.create-agreement .field-hint', '.create-agreement')
+    checkContrast('#create-project-title', '#create-project-title', '::placeholder')
+    checkContrast('.create-form-actions .button-primary', '.create-form-actions .button-primary')
+    checkFit('Create Agreement')
+  }, width)
+}
 
 async function run() {
   const results = []

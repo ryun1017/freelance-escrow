@@ -34,11 +34,13 @@ async function runBrowserFixture(fixture, { plugins = [], browserFlags = [] } = 
   })
   const outputs = (Array.isArray(built) ? built : [built]).flatMap((bundle) => bundle.output)
   const script = outputs.find((item) => item.type === 'chunk').code
+  const styles = outputs.filter((item) => item.type === 'asset' && item.fileName.endsWith('.css'))
+    .map((item) => Buffer.from(item.source).toString()).join('\n')
   const tempParent = realpathSync(tmpdir())
   const tempDirectory = mkdtempSync(path.join(tempParent, 'freelance-browser-test-'))
   try {
     const htmlPath = path.join(tempDirectory, 'index.html')
-    writeFileSync(htmlPath, `<html><body><pre id="browser-test-results"></pre><script>${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
+    writeFileSync(htmlPath, `<!doctype html><html><head><style data-fixture-styles>${styles.replaceAll(/<\/style/gi, '<\\/style')}</style></head><body><pre id="browser-test-results"></pre><script>${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
     const result = spawnSync(browser, [
       '--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
       '--disable-background-networking', '--disable-extensions',

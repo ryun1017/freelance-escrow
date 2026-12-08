@@ -237,24 +237,16 @@ async function handleUpload() {
   }
 
   return (
-    <div
-      style={{
-        marginTop: 16,
-        padding: 16,
-        border: '1px solid #cbd5e1',
-        borderRadius: 8,
-      }}
-    >
+    <div className="panel form-panel">
       <h4>Submit Milestone Evidence</h4>
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         Freelancer only. Submit or update an Evidence CID.
       </p>
 
-    <div style={{ marginTop: 16, marginBottom: 16 }}>
+    <div className="evidence-upload">
       <label
         htmlFor={`evidence-file-${agreementId}-${milestoneId}`}
-        style={{ display: 'block', marginBottom: 8 }}
       >
         Select Evidence File
       </label>
@@ -292,7 +284,7 @@ async function handleUpload() {
       />
 
       {selectedFile && (
-        <p style={{ fontSize: 12, color: '#475569' }}>
+        <p className="field-hint">
           Selected file: {selectedFile.name}
           {' '}({(selectedFile.size / 1024).toFixed(1)} KB)
         </p>
@@ -300,13 +292,9 @@ async function handleUpload() {
 
       <button
         type="button"
+        className="button button-secondary"
         onClick={handleUpload}
         disabled={!selectedFile || isUploading || busy}
-        style={{
-          display: 'block',
-          marginTop: 10,
-          padding: '10px 14px',
-        }}
       >
         {isUploading ? 'Uploading to IPFS...' : 'Upload to IPFS'}
       </button>
@@ -317,7 +305,7 @@ async function handleUpload() {
         </button>
       )}
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         Max 10 MiB. Allowed: TXT, PDF, PNG, JPG, JSON, ZIP. MetaMask signature required.
       </p>
     </div>
@@ -342,18 +330,9 @@ async function handleUpload() {
         }}
         placeholder="Enter IPFS CID or local test CID"
         disabled={isUploading || busy}
-        style={{
-          display: 'block',
-          width: '100%',
-          boxSizing: 'border-box',
-          marginTop: 8,
-          padding: 10,
-          borderRadius: 8,
-          border: '1px solid #cbd5e1',
-        }}
       />
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         {cidBytes} / 128 UTF-8 bytes
       </p>
 
@@ -363,11 +342,6 @@ async function handleUpload() {
             href={gatewayUrl}
             target="_blank"
             rel="noopener noreferrer"
-            style={{
-              color: '#4f46e5',
-              fontSize: 13,
-              fontWeight: 600,
-            }}
           >
             View Evidence on IPFS
           </a>
@@ -376,9 +350,9 @@ async function handleUpload() {
 
       <button
         type="button"
+        className="button button-primary"
         onClick={handleSubmit}
         disabled={busy || isUploading || !validCid}
-        style={{ padding: '10px 14px', marginTop: 8 }}
       >
         {isSubmitting
           ? 'Submitting Evidence...'

@@ -106,33 +106,29 @@ function AgreementDetail({
   }
 
   return (
-    <section style={{ marginTop: 40, textAlign: 'left' }}>
-      <button type="button" onClick={onBack}>
+    <section className="agreement-page">
+      <button type="button" className="button button-outline" onClick={onBack}>
         Back to Dashboard
       </button>
 
       {loading && (
-        <p role="status">
+        <p className="notice" role="status">
           Loading Agreement from blockchain...
         </p>
       )}
 
       {!loading && error && (
-        <p role="alert" style={{ color: 'red' }}>
+        <p className="notice notice-error" role="alert">
           Blockchain error: {error}
         </p>
       )}
 
       {!loading && !error && !agreement && (
-        <p>Agreement not found.</p>
+        <p className="notice notice-neutral">Agreement not found.</p>
       )}
 
       {agreement && (
         <>
-          <p style={{ color: '#64748b', marginTop: 24 }}>
-            ON-CHAIN AGREEMENT #{agreement.id}
-          </p>
-
           <h2>{agreement.title}</h2>
 
           <p><strong>Status:</strong> {agreement.status}</p>
@@ -165,7 +161,7 @@ function AgreementDetail({
               <strong>Connected Wallet Role:</strong> {role}
             </p>
 
-            <p style={{ fontSize: 12, color: '#64748b' }}>
+            <p className="field-hint">
               {!connectedAccount
                 ? 'Connect MetaMask to identify your role.'
                 : connectedChainId !== ESCROW_CHAIN_ID
@@ -196,7 +192,7 @@ function AgreementDetail({
           <h3>Milestones ({agreement.milestones.length})</h3>
 
           {isCancelled && (
-            <p>
+            <p className="notice notice-warning">
               This agreement was cancelled. Its escrow was refunded to the client,
               and milestone actions are no longer available.
             </p>
@@ -205,13 +201,7 @@ function AgreementDetail({
           {agreement.milestones.map((milestone) => (
             <article
               key={milestone.id}
-              style={{
-                border: '1px solid #e2e8f0',
-                borderRadius: 12,
-                padding: 20,
-                marginBottom: 16,
-                backgroundColor: '#fff',
-              }}
+              className="card milestone-card"
             >
               <h4>
                 Milestone {milestone.id + 1}: {milestone.title}
@@ -298,10 +288,10 @@ function AgreementDetail({
           ))}
 
           {agreement.milestones.length === 0 && (
-            <p>No milestones found.</p>
+            <p className="notice notice-neutral">No milestones found.</p>
           )}
 
-          <p style={{ color: '#64748b', fontSize: 12 }}>
+          <p className="field-hint">
             Agreement and milestone data are read from the blockchain.
             Agreement creation, evidence submission, milestone approval,
             dispute submission, dispute resolution, and agreement

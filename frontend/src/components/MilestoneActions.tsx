@@ -45,7 +45,7 @@ function MilestoneActions({
 
   if (actions.length === 0) {
     return (
-      <p style={{ fontSize: 13, color: '#64748b' }}>
+      <p className="field-hint">
         No actions available for this role and status.
       </p>
     )
@@ -53,7 +53,7 @@ function MilestoneActions({
 
   return (
     <div style={{ marginTop: 16 }}>
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         Available Actions — Demo Only
       </p>
 
@@ -68,21 +68,13 @@ function MilestoneActions({
             type="button"
             disabled
             title="Requires smart contract integration"
-            style={{
-              padding: '10px 14px',
-              borderRadius: 8,
-              border: '1px solid #cbd5e1',
-              background: '#f1f5f9',
-              color: '#64748b',
-              cursor: 'not-allowed',
-            }}
           >
             {action}
           </button>
         ))}
       </div>
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         Actions will be enabled after contract integration.
       </p>
     </div>

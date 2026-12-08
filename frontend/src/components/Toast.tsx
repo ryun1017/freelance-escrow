@@ -41,7 +41,7 @@ function Toast({ notification, onClose }: ToastProps) {
 
       <button
         type="button"
-        className="escrow-toast-close"
+        className="button button-ghost escrow-toast-close"
         onClick={onClose}
         aria-label="Close notification"
       >

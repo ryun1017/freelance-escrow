@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useState } from 'react'
-import './App.css'
+import AppShell, { type AppPage } from './components/AppShell'
 import Dashboard from './components/Dashboard'
 import CreateAgreement from './pages/CreateAgreement'
 import AgreementDetail from './pages/AgreementDetail'
@@ -24,9 +24,7 @@ function App() {
       ? 'Security Warning: Wrong network detected. Switch MetaMask to Hardhat Local (31337).'
       : null
 
-  const [page, setPage] = useState<
-    'dashboard' | 'create' | 'detail'
-  >('dashboard')
+  const [page, setPage] = useState<AppPage>('dashboard')
 
   const [selectedAgreementId, setSelectedAgreementId] =
     useState<number | null>(null)
@@ -96,124 +94,65 @@ function App() {
             : `Unknown Network (${chainId})`
 
   return (
-    <main style={{ padding: '40px', maxWidth: '700px', margin: 'auto' }}>
-      <h1>FreelanceEscrow DApp</h1>
-      <p>Decentralized Freelance Payment Platform</p>
-      {securityWarning && (
-        <div
-          role="alert"
-          style={{
-            marginTop: 20,
-            padding: 16,
-            border: '1px solid #f59e0b',
-            borderRadius: 10,
-            backgroundColor: '#fffbeb',
-            color: '#92400e',
-            fontWeight: 600,
-            textAlign: 'left',
-          }}
-        >
-          {securityWarning}
-        </div>
-      )}
-
-      <button onClick={connectWallet} disabled={loading}>
-        {loading
-          ? 'Connecting...'
-          : account
-            ? 'Reconnect Wallet'
-            : 'Connect MetaMask'}
-      </button>
-
-      {account && (
-        <section style={{ marginTop: '30px', textAlign: 'left' }}>
-          <h2>Wallet Information</h2>
-          <p><strong>Address:</strong> {account}</p>
-          <p><strong>Network:</strong> {networkName}</p>
-          <p><strong>Chain ID:</strong> {chainId}</p>
-        </section>
-      )}
-
-      {error && (
-        <p role="alert" style={{ color: 'red' }}>
-          {error}
-        </p>
-      )}
-
-      {pending && (
-        <section aria-label="Pending escrow transaction">
-          <p role="status">
-            {pending.scope.operation}
-            {pending.scope.agreementId !== undefined && ` · Agreement #${pending.scope.agreementId}`}
-            {' — '}
-            {pending.phase === 'signing'
-              ? 'Preparing transaction or awaiting MetaMask confirmation.'
-              : pending.phase === 'confirming'
-                ? 'Waiting for an on-chain receipt.'
-                : 'Receipt unavailable. Check MetaMask activity or retry the receipt check.'}
-          </p>
-          {pending.phase !== 'signing' && <p style={{ overflowWrap: 'anywhere' }}>{pending.hash}</p>}
-          {pending.phase === 'unverified' && (
-            <button type="button" onClick={transactions.retryReceipt}>Check Receipt Again</button>
+    <AppShell
+      page={page}
+      agreementId={selectedAgreementId}
+      wallet={{ account, chainId, networkName, isCorrectNetwork, loading, onConnect: connectWallet }}
+      onNavigate={setPage}
+      feedback={
+        <>
+          {securityWarning && <p className="notice notice-warning" role="alert">{securityWarning}</p>}
+          {error && <p className="notice notice-error" role="alert">{error}</p>}
+          {pending && (
+            <section className="notice transaction-banner" aria-label="Pending escrow transaction">
+              <p role="status">
+                <strong>
+                  {pending.scope.operation}
+                  {pending.scope.agreementId !== undefined && ` · Agreement #${pending.scope.agreementId}`}
+                </strong>
+                {' — '}
+                {pending.phase === 'signing'
+                  ? 'Preparing transaction or awaiting MetaMask confirmation.'
+                  : pending.phase === 'confirming'
+                    ? 'Waiting for an on-chain receipt.'
+                    : 'Receipt unavailable. Check MetaMask activity or retry the receipt check.'}
+              </p>
+              {pending.phase !== 'signing' && <p><code>{pending.hash}</code></p>}
+              {pending.phase === 'unverified' && (
+                <button type="button" className="button button-outline" onClick={transactions.retryReceipt}>
+                  Check Receipt Again
+                </button>
+              )}
+            </section>
           )}
-        </section>
-      )}
-
-      <nav
-        aria-label="Main navigation"
-        style={{
-          display: 'flex',
-          gap: '12px',
-          marginTop: '30px',
-          justifyContent: 'center',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setPage('dashboard')}
-          aria-pressed={page === 'dashboard'}
-        >
-          Dashboard
-        </button>
-        <button
-          type="button"
-          onClick={() => setPage('create')}
-          aria-pressed={page === 'create'}
-          disabled={!isCorrectNetwork}
-          title={
-            !isCorrectNetwork
-              ? 'Connect MetaMask to Hardhat Local (31337).'
-              : undefined
-          }
-        >
-          Create Agreement
-        </button>
-      </nav>
+        </>
+      }
+    >
 
       {page === 'dashboard' && (
         <section>
-          <p style={{ marginTop: '24px', color: '#555' }}>
-            Live blockchain data — Hardhat Local (31337)
-          </p>
-
-          <button
-            type="button"
-            disabled={agreementsLoading}
-            onClick={invalidateDashboard}
-          >
-            {agreementsLoading
-              ? 'Loading...'
-              : 'Refresh Blockchain Data'}
-          </button>
+          <div className="page-toolbar">
+            <p>Balances and activity across all on-chain agreements.</p>
+            <button
+              type="button"
+              className="button button-outline"
+              disabled={agreementsLoading}
+              onClick={invalidateDashboard}
+            >
+              {agreementsLoading
+                ? 'Loading...'
+                : 'Refresh Blockchain Data'}
+            </button>
+          </div>
 
           {agreementsLoading && (
-            <p role="status">
+            <p className="notice" role="status">
               Loading agreements from smart contract...
             </p>
           )}
 
           {!agreementsLoading && agreementsError && (
-            <p role="alert" style={{ color: 'red' }}>
+            <p className="notice notice-error" role="alert">
               Blockchain error: {agreementsError}
             </p>
           )}
@@ -236,7 +175,7 @@ function App() {
           isCorrectNetwork ? (
             <CreateAgreement key={account} clientAddress={account} />
           ) : (
-            <p role="alert" style={{ color: '#b45309' }}>
+            <p className="notice notice-warning" role="alert">
               Security Mode: Connect MetaMask to Hardhat Local (31337)
               before creating an agreement.
             </p>
@@ -253,19 +192,19 @@ function App() {
               onBack={() => setPage('dashboard')}
             />
           ) : (
-            <section role="alert" style={{ marginTop: 24 }}>
-              <p style={{ color: '#b45309' }}>
+            <section className="notice notice-warning" role="alert">
+              <p>
                 Security Mode: Agreement transactions are disabled.
                 Switch MetaMask to Hardhat Local (31337).
               </p>
-              <button type="button" onClick={() => setPage('dashboard')}>
+              <button type="button" className="button button-outline" onClick={() => setPage('dashboard')}>
                 Back to Dashboard
               </button>
             </section>
           )
         )}
       </EscrowTransactionsContext>
-    </main>
+    </AppShell>
   )
 }
 

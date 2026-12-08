@@ -1,38 +1,38 @@
 
 .escrow-toast {
   position: fixed;
-  top: 24px;
-  right: 24px;
+  top: var(--space-6);
+  right: var(--space-6);
   z-index: 9999;
 
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 16px;
+  gap: var(--space-4);
 
   width: min(360px, calc(100vw - 32px));
   box-sizing: border-box;
-  padding: 16px;
+  padding: var(--space-4);
 
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-left: 5px solid #64748b;
-  border-radius: 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 5px solid var(--color-text-muted);
+  border-radius: var(--radius-card);
 
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-overlay);
   text-align: left;
 }
 
 .escrow-toast-success {
-  border-left-color: #16a34a;
+  border-left-color: var(--color-success);
 }
 
 .escrow-toast-error {
-  border-left-color: #dc2626;
+  border-left-color: var(--color-danger);
 }
 
 .escrow-toast-info {
-  border-left-color: #4f46e5;
+  border-left-color: var(--color-info);
 }
 
 .escrow-toast-content {
@@ -41,25 +41,23 @@
 }
 
 .escrow-toast-content strong {
-  font-size: 14px;
-  color: #172033;
+  font-size: var(--text-sm);
+  color: var(--color-text);
 }
 
 .escrow-toast-content p {
   margin: 6px 0 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #475569;
+  font-size: var(--text-sm);
+  line-height: var(--line-normal);
+  color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
 
 .escrow-toast-close {
-  background: transparent;
-  border: none;
-  color: #64748b;
   font-size: 20px;
-  cursor: pointer;
-  padding: 0 4px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: var(--space-1);
 }
 
 @media (max-width: 600px) {

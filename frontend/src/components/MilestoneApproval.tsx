@@ -54,29 +54,19 @@ function MilestoneApproval({
   }
 
   return (
-    <div
-      style={{
-        marginTop: 16,
-        padding: 16,
-        border: '1px solid #cbd5e1',
-        borderRadius: 8,
-      }}
-    >
+    <div className="panel form-panel">
       <h4>Approve Milestone & Release Payment</h4>
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         Client only. Approving this milestone releases
         its escrowed ETH to the Freelancer.
       </p>
 
       <button
         type="button"
+        className="button button-primary"
         onClick={handleApprove}
         disabled={busy}
-        style={{
-          padding: '10px 14px',
-          borderRadius: 8,
-        }}
       >
         {isApproving
           ? 'Processing Payment...'

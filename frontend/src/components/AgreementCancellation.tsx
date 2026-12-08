@@ -57,18 +57,10 @@ function AgreementCancellation({
   }
 
   return (
-    <div
-      style={{
-        marginTop: 24,
-        padding: 20,
-        border: '1px solid #fbbf24',
-        borderRadius: 8,
-        backgroundColor: '#fffbeb',
-      }}
-    >
+    <div className="panel form-panel">
       <h3>Cancel Agreement & Refund Escrow</h3>
 
-      <p style={{ fontSize: 13 }}>
+      <p className="field-hint">
         Client only. Cancellation is allowed only when
         all milestones are PENDING and no payments,
         refunds, or disputes have occurred.
@@ -98,7 +90,7 @@ function AgreementCancellation({
 
       {showConfirmation && (
         <div>
-          <p style={{ color: '#b45309', fontWeight: 600 }}>
+          <p className="notice notice-warning">
             Warning: This will cancel the agreement
             and return its escrowed ETH to the Client.
           </p>
@@ -117,6 +109,7 @@ function AgreementCancellation({
           >
             <button
               type="button"
+              className="button button-danger"
               disabled={busy}
               onClick={() => {
                 void handleCancelAgreement()

@@ -6,7 +6,7 @@
 .escrow-balance h4 {
   margin: 0 0 10px;
   font-size: 13px;
-  color: #334155;
+  color: var(--color-text-secondary);
 }
 
 .escrow-balance-track {
@@ -15,7 +15,7 @@
   height: 12px;
   overflow: hidden;
   border-radius: 8px;
-  background: #e2e8f0;
+  background: var(--color-border);
 }
 
 .escrow-balance-segment {
@@ -23,15 +23,15 @@
 }
 
 .escrow-balance-locked {
-  background: #6366f1;
+  background: var(--color-primary);
 }
 
 .escrow-balance-released {
-  background: #16a34a;
+  background: var(--color-success);
 }
 
 .escrow-balance-refunded {
-  background: #f59e0b;
+  background: var(--color-warning);
 }
 
 .escrow-balance-legend {
@@ -46,12 +46,11 @@
   align-items: center;
   gap: 5px;
   font-size: 11px;
-  color: #64748b;
+  color: var(--color-text-muted);
 }
 
 .escrow-balance-item strong {
-  color: #172033;
-  white-space: nowrap;
+  color: var(--color-text);
 }
 
 .escrow-balance-dot {

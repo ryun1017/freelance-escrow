@@ -56,17 +56,10 @@ function DisputeSubmission({
   }
 
   return (
-    <div
-      style={{
-        marginTop: 16,
-        padding: 16,
-        border: '1px solid #cbd5e1',
-        borderRadius: 8,
-      }}
-    >
+    <div className="panel form-panel">
       <h4>Raise Milestone Dispute</h4>
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         Client or Freelancer only.
         You can dispute a SUBMITTED milestone.
       </p>
@@ -84,29 +77,17 @@ function DisputeSubmission({
         placeholder="Explain why you are raising this dispute..."
         rows={4}
         disabled={busy}
-        style={{
-          display: 'block',
-          width: '100%',
-          boxSizing: 'border-box',
-          padding: 10,
-          marginTop: 8,
-          borderRadius: 6,
-          border: '1px solid #cbd5e1',
-        }}
       />
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         {reasonBytes} / 500 UTF-8 bytes
       </p>
 
       <button
         type="button"
+        className="button button-outline"
         onClick={handleSubmit}
         disabled={busy || !isValidReason}
-        style={{
-          padding: '10px 14px',
-          borderRadius: 8,
-        }}
       >
         {isSubmitting
           ? 'Submitting Dispute...'

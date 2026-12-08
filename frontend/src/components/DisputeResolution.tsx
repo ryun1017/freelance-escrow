@@ -63,17 +63,10 @@ function DisputeResolution({
   }
 
   return (
-    <div
-      style={{
-        marginTop: 16,
-        padding: 16,
-        border: '1px solid #cbd5e1',
-        borderRadius: 8,
-      }}
-    >
+    <div className="panel form-panel">
       <h4>Resolve Milestone Dispute</h4>
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         Arbiter only. Select how the disputed escrow
         amount should be distributed.
       </p>
@@ -119,7 +112,7 @@ function DisputeResolution({
               : 'Refund Client'}
           </p>
 
-          <p style={{ color: '#b45309', fontSize: 13 }}>
+          <p className="notice notice-warning">
             This action transfers escrowed ETH on
             Hardhat Local. Confirm your selection
             before proceeding.
@@ -134,6 +127,7 @@ function DisputeResolution({
           >
             <button
               type="button"
+              className="button button-primary"
               disabled={busy}
               onClick={() => {
                 void handleResolve()

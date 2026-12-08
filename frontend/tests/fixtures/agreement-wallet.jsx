@@ -1,5 +1,6 @@
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '../../src/index.css'
 import App from '../../src/App'
 import AgreementDetail from '../../src/pages/AgreementDetail'
 import { EscrowTransactionsContext } from '../../src/hooks/useEscrowTransaction'
@@ -135,13 +136,17 @@ async function runScenario({ name, run }) {
     </EscrowTransactionsContext>,
   )
   const expectWallet = (account, chainName, enabled) => {
-    const wallet = container.querySelector('main > section')
-    check(wallet?.textContent.includes(account), `Wallet did not show expected account ${account}`)
+    const wallet = container.querySelector('[role="group"][aria-label="Wallet Information"]')
+    const address = wallet?.querySelector('.wallet-address code')
+    check(address?.title === account && address.textContent === `${account.slice(0, 6)}…${account.slice(-4)}`,
+      `Wallet did not show expected account ${account}`)
     check(wallet.textContent.includes(chainName), `Wallet did not show expected network ${chainName}`)
     check(button('Create Agreement').disabled === !enabled, 'Security Mode did not match wallet context')
   }
   const expectDisconnected = () => {
-    check(!text().includes('Wallet Information'), 'A disconnected wallet displayed account data')
+    const wallet = container.querySelector('[role="group"][aria-label="Wallet Information"]')
+    check(wallet?.textContent.includes('Wallet disconnected') && !wallet.querySelector('.wallet-address, .wallet-network-name'),
+      'A disconnected wallet displayed account or network data')
     check(button('Create Agreement').disabled, 'Disconnected wallet allowed writes')
   }
 
@@ -400,6 +405,35 @@ scenario('wallet: React StrictMode never duplicates listeners or publishes the f
   check(!provider.calls.includes('eth_requestAccounts'), 'StrictMode opened a wallet prompt')
   await unmount()
   check([...provider.listeners.values()].every((listeners) => listeners.size === 0), 'Final cleanup leaked listeners')
+})
+
+scenario('shell: wallet copy uses the full account and provides success or manual fallback', async ({
+  app, container, provider, update, text,
+}) => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  let copied
+  let unavailable = false
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { async writeText(account) {
+      if (unavailable) throw new Error('Clipboard unavailable in the fixture')
+      copied = account
+    } },
+  })
+  try {
+    await app()
+    const copy = () => container.querySelector('button[aria-label="Copy wallet address"]')
+    await update(() => copy().click())
+    check(copied === freelancer && text().includes('Address copied'), 'Copy used a shortened address or omitted feedback')
+    await update(() => provider.emit('accountsChanged', [client]))
+    check(!text().includes('Address copied'), 'Copy feedback leaked into a different account')
+    unavailable = true
+    await update(() => copy().click())
+    check(text().includes(`Copy manually: ${client}`), 'An unavailable clipboard left no way to copy the full address')
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original)
+    else delete navigator.clipboard
+  }
 })
 
 async function run() {

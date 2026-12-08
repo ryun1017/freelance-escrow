@@ -223,13 +223,13 @@ if (
   }
 
   return (
-    <section className="create-agreement">
-      <h2>Create New Agreement</h2>
-      <p>Create an escrow agreement with milestone payments.</p>
+    <section className="panel create-agreement" aria-label="Agreement form">
+      <p className="field-hint">Create an escrow agreement with milestone payments.</p>
 
-      <div>
-        <label>Project Title</label>
+      <div className="create-field">
+        <label htmlFor="create-project-title">Project Title</label>
         <input
+          id="create-project-title"
           type="text"
           value={projectTitle}
           onChange={(e) => setProjectTitle(e.target.value)}
@@ -237,9 +237,10 @@ if (
         />
       </div>
 
-      <div>
-        <label>Freelancer Wallet</label>
+      <div className="create-field">
+        <label htmlFor="create-freelancer">Freelancer Wallet</label>
         <input
+          id="create-freelancer"
           type="text"
           value={freelancer}
           onChange={(e) => setFreelancer(e.target.value)}
@@ -247,9 +248,10 @@ if (
         />
       </div>
 
-      <div>
-        <label>Arbiter Wallet</label>
+      <div className="create-field">
+        <label htmlFor="create-arbiter">Arbiter Wallet</label>
         <input
+          id="create-arbiter"
           type="text"
           value={arbiter}
           onChange={(e) => setArbiter(e.target.value)}
@@ -260,17 +262,13 @@ if (
       <h3>Milestones</h3>
 
       {milestones.map((item, index) => (
-        <div key={item.id} style={{
-          border: '1px solid #ddd',
-          padding: 15,
-          marginBottom: 12,
-          borderRadius: 8,
-        }}>
+        <div key={item.id} className="panel create-milestone">
           <h4>Milestone {index + 1}</h4>
 
           <input
             type="text"
             placeholder="Milestone Title"
+            aria-label={`Milestone ${index + 1} title`}
             value={item.title}
             onChange={(e) =>
               updateMilestone(item.id, 'title', e.target.value)
@@ -281,19 +279,20 @@ if (
             type="text"
             inputMode="decimal"
             placeholder="ETH Amount"
+            aria-label={`Milestone ${index + 1} ETH amount`}
             value={item.amount}
             onChange={(e) =>
               updateMilestone(item.id, 'amount', e.target.value)
             }
           />
 
-          <button onClick={() => removeMilestone(item.id)}>
+          <button type="button" className="button button-ghost" onClick={() => removeMilestone(item.id)}>
             Remove
           </button>
         </div>
       ))}
 
-      <button onClick={addMilestone}>+ Add Milestone</button>
+      <button type="button" className="button button-secondary" onClick={addMilestone}>+ Add Milestone</button>
 
       <h3>
         Total Escrow: {totalWei === null
@@ -301,29 +300,32 @@ if (
           : `${formatEther(totalWei)} ETH`}
       </h3>
 
-      <button
-        type="button"
-        onClick={previewAgreement}
-        disabled={busy}
-      >
-        Preview Agreement
-      </button>
+      <div className="create-form-actions">
+        <button
+          type="button"
+          className="button button-outline"
+          onClick={previewAgreement}
+          disabled={busy}
+        >
+          Preview Agreement
+        </button>
 
-      <button
-        type="button"
-        onClick={submitAgreement}
-        disabled={busy}
-        style={{ marginLeft: 12 }}
-      >
-        {isSubmitting
-          ? 'Processing Transaction...'
-          : 'Create On-Chain Agreement'}
-      </button>
+        <button
+          type="button"
+          className="button button-primary"
+          onClick={submitAgreement}
+          disabled={busy}
+        >
+          {isSubmitting
+            ? 'Processing Transaction...'
+            : 'Create On-Chain Agreement'}
+        </button>
+      </div>
 
-      {message && <p role="status">{message}</p>}
+      {message && <p className="notice" role="status">{message}</p>}
 
       {transactionHash && (
-        <p style={{ overflowWrap: 'anywhere' }}>
+        <p className="transaction-hash">
           <strong>Transaction Hash:</strong>{' '}
           {transactionHash}
         </p>

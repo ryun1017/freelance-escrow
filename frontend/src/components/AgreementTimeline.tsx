@@ -66,17 +66,10 @@ function AgreementTimeline({
   }, [agreementId, refreshKey, refreshVersion])
 
   return (
-    <section
-      style={{
-        marginTop: 24,
-        padding: 20,
-        border: '1px solid #e2e8f0',
-        borderRadius: 10,
-      }}
-    >
+    <section className="panel agreement-timeline">
       <h3>Agreement Activity</h3>
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         On-chain event history from Hardhat Local.
       </p>
 
@@ -91,7 +84,7 @@ function AgreementTimeline({
       {loading && <p>Loading blockchain events...</p>}
 
       {error && (
-        <p role="alert" style={{ color: '#dc2626' }}>
+        <p className="notice notice-error" role="alert">
           Failed to load timeline: {error}
         </p>
       )}
@@ -124,7 +117,7 @@ function AgreementTimeline({
               <p
                 style={{
                   fontSize: 12,
-                  color: '#64748b',
+                  color: 'var(--color-text-muted)',
                   margin: '4px 0',
                 }}
               >
@@ -136,7 +129,7 @@ function AgreementTimeline({
               <p
                 style={{
                   fontSize: 12,
-                  color: '#64748b',
+                  color: 'var(--color-text-muted)',
                   margin: '4px 0',
                   overflowWrap: 'anywhere',
                 }}

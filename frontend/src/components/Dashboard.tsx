@@ -51,34 +51,26 @@ function Dashboard({
     )
 
     return (
-        <section className="dashboard">
-            <div className="dashboard-header">
-                <div>
-                    <h2>Dashboard</h2>
-                    <p>Overview of your freelance agreements</p>
-                </div>
-                <span className="demo-badge">ON-CHAIN DATA</span>
-            </div>
-
+        <section className="dashboard" aria-label="Escrow overview">
             <div className="stats-grid">
-                <div className="stat-card">
+                <div className="card stat-card">
                     <p>Total Contracts</p>
 
                     <h3>{agreementData.length}</h3>
 
                 </div>
 
-                <div className="stat-card">
+                <div className="card stat-card">
                     <p>Total Deposited</p>
                     <h3>{formatEther(depositedWei)} ETH</h3>
                 </div>
 
-                <div className="stat-card">
+                <div className="card stat-card">
                     <p>Total Released</p>
                     <h3>{formatEther(releasedWei)} ETH</h3>
                 </div>
                 
-                <div className="stat-card">
+                <div className="card stat-card">
                     <p>Total Refunded</p>
                     <h3>{formatEther(refundedWei)} ETH</h3>
                 </div>
@@ -95,7 +87,7 @@ function Dashboard({
                         <button
                             type="button"
                             key={status}
-                            className={filter === status ? 'filter-active' : ''}
+                            className={`button ${filter === status ? 'button-primary' : 'button-outline'}`}
                             aria-pressed={filter === status}
                             onClick={() => setFilter(status)}
                         >
@@ -104,9 +96,15 @@ function Dashboard({
                     ))}
                 </div>
 
+                {agreements.length === 0 && (
+                    <p className="notice notice-neutral" role="status">
+                        {filter === 'ALL' ? 'No agreements yet.' : 'No agreements match this status.'}
+                    </p>
+                )}
+
                 <div className="agreement-grid">
                     {agreements.map((agreement) => (
-                        <article className="agreement-card" key={agreement.id}>
+                        <article className="card agreement-card" key={agreement.id}>
                             <div className="agreement-title">
                                 <h3>{agreement.title}</h3>
                                 <span
@@ -166,7 +164,7 @@ function Dashboard({
 
                             <button
                                 type="button"
-                                className="view-details-button"
+                                className="button button-secondary view-details-button"
                                 onClick={() => onViewDetails(agreement.id)}
                             >
                                 View Details
