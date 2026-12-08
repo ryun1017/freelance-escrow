@@ -38,13 +38,17 @@ function App() {
   const [refreshCount, setRefreshCount] = useState(0)
   const [detailVersions, setDetailVersions] = useState<Record<number, number>>({})
 
-  const notifyChainUpdated = useCallback(({ agreementId }: TransactionScope) => {
+  const invalidateDashboard = useCallback(() => {
     setRefreshCount((count) => count + 1)
+  }, [])
+
+  const notifyChainUpdated = useCallback(({ agreementId }: TransactionScope) => {
+    invalidateDashboard()
     if (agreementId !== undefined) {
       setDetailVersions((versions) => ({ ...versions, [agreementId]: (versions[agreementId] ?? 0) + 1 }))
     }
-  }, [])
-  const transactions = useAppTransactions(notifyChainUpdated)
+  }, [invalidateDashboard])
+  const transactions = useAppTransactions(notifyChainUpdated, invalidateDashboard)
   const { pending } = transactions
 
   // Read real agreements from Hardhat
@@ -195,7 +199,7 @@ function App() {
           <button
             type="button"
             disabled={agreementsLoading}
-            onClick={() => setRefreshCount((count) => count + 1)}
+            onClick={invalidateDashboard}
           >
             {agreementsLoading
               ? 'Loading...'

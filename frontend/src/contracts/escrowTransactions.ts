@@ -36,6 +36,7 @@ export function createEscrowTransactions(
   confirm: (hash: Hash, recovery: EscrowReceiptRecovery) => Promise<EscrowReceipt>,
   publish: (pending: PendingTransaction | null) => void,
   onConfirmed: (scope: TransactionScope) => void,
+  onReplacementSucceeded: () => void,
   getStartBlock?: () => Promise<bigint>,
 ) {
   let pending: PendingTransaction | null = null
@@ -65,6 +66,9 @@ export function createEscrowTransactions(
       onConfirmed(scope)
     } else {
       reject(new Error(receiptErrors[receipt.status]))
+      if (receipt.status === 'replaced' && receipt.receiptStatus === 'success') {
+        onReplacementSucceeded()
+      }
     }
   }
 

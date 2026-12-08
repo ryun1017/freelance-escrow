@@ -84,14 +84,15 @@ test('receipt: cancellation consumes the nonce without confirming the escrow act
 for (const [field, value] of Object.entries({ to: account, input: '0x5678', value: 8n })) {
   test(`receipt: labels cannot make a changed ${field} a successful Speed Up`, async () => {
     const events = [replacement({ [field]: value })]
-    assert.deepEqual(await confirmation({ events, finalHash: actualHash }), { hash: actualHash, status: 'replaced' })
+    assert.deepEqual(await confirmation({ events, finalHash: actualHash }),
+      { hash: actualHash, status: 'replaced', receiptStatus: 'success' })
   })
 }
 
 test('receipt: an unrelated reverted replacement still does not confirm the original operation', async () => {
   const events = [replacement({ input: '0x5678' }, { reason: 'replaced' })]
   assert.deepEqual(await confirmation({ events, finalHash: actualHash, status: 'reverted' }),
-    { hash: actualHash, status: 'replaced' })
+    { hash: actualHash, status: 'replaced', receiptStatus: 'reverted' })
 })
 
 test('receipt: a different sender, nonce, uncorrelated receipt hash or wrong RPC chain is unverified', async () => {
@@ -135,8 +136,12 @@ test('receipt: viem 2.57.7 reports only the mined same-nonce replacement after m
 function fixture(confirm, getStartBlock) {
   const states = []
   const confirmed = []
-  const controller = createEscrowTransactions(confirm, (pending) => states.push(pending), (value) => confirmed.push(value), getStartBlock)
-  return { ...controller, states, confirmed }
+  let invalidations = 0
+  const controller = createEscrowTransactions(
+    confirm, (pending) => states.push(pending), (value) => confirmed.push(value),
+    () => { invalidations += 1 }, getStartBlock,
+  )
+  return { ...controller, states, confirmed, invalidations: () => invalidations }
 }
 
 let observationId = 0
@@ -384,20 +389,24 @@ test('R10: viem misses onReplaced in block 20 but retry at block 21 recovers the
   assert.equal(sends, 1)
 })
 
-for (const [name, change, status, message] of [
-  ['Cancel', { to: account, input: '0x', value: 0n }, 'success', /cancelled on-chain/],
-  ['different calldata', { input: '0x5678' }, 'success', /different transaction replaced/],
-  ['different value', { value: 8n }, 'success', /different transaction replaced/],
-  ['reverted Speed Up', { maxFeePerGas: 20n }, 'reverted', /reverted on-chain/],
+for (const [name, change, status, message, invalidations] of [
+  ['Cancel', { to: account, input: '0x', value: 0n }, 'success', /cancelled on-chain/, 0],
+  ['different calldata', { input: '0x5678' }, 'success', /different transaction replaced/, 1],
+  ['different value', { value: 8n }, 'success', /different transaction replaced/, 1],
+  ['reverted different calldata', { input: '0x5678' }, 'reverted', /different transaction replaced/, 0],
+  ['reverted Speed Up', { maxFeePerGas: 20n }, 'reverted', /reverted on-chain/, 0],
 ]) {
   test(`R10: retry recovers ${name} without a successful escrow callback`, async () => {
     const f = interruptedReplacement(change, status)
-    const result = f.start(scope, async () => hash)
+    let sends = 0
+    const result = f.start(scope, async () => { sends += 1; return hash })
     const rejected = assert.rejects(result, message)
     await nextTurn()
     assert.equal(f.states.at(-1).phase, 'unverified')
+    assert.equal(f.invalidations(), 0)
     f.state.head = 21n
     f.state.offline = false
+    f.retryReceipt()
     f.retryReceipt()
     await nextTurn()
     assert.equal(f.isBusy(), false)
@@ -405,6 +414,10 @@ for (const [name, change, status, message] of [
     assert.deepEqual(f.confirmed, [])
     assert.deepEqual(f.blocks, [20n, 20n])
     assert.equal(f.state.callbacks, 0)
+    f.retryReceipt()
+    await nextTurn()
+    assert.equal(f.invalidations(), invalidations)
+    assert.equal(sends, 1)
   })
 }
 
@@ -456,6 +469,7 @@ test('lifecycle: before the first wallet await, a simultaneous call is already l
   assert.equal(await result, actualHash)
   assert.deepEqual(f.confirmed, [scope])
   assert.equal(f.states.at(-1), null)
+  assert.equal(f.invalidations(), 0)
 })
 
 test('lifecycle: user rejection releases the lock without polling for a receipt', async () => {
@@ -466,12 +480,19 @@ test('lifecycle: user rejection releases the lock without polling for a receipt'
   assert.equal(f.confirmed.length, 0)
 })
 
-for (const status of ['reverted', 'cancelled', 'replaced']) {
-  test(`lifecycle: ${status} unlocks and skips the success callback`, async () => {
-    const f = fixture(async () => ({ hash: actualHash, status }))
+for (const [outcome, invalidations] of [
+  [{ status: 'reverted' }, 0],
+  [{ status: 'cancelled' }, 0],
+  [{ status: 'replaced', receiptStatus: 'success' }, 1],
+  [{ status: 'replaced', receiptStatus: 'reverted' }, 0],
+]) {
+  const { status, receiptStatus } = outcome
+  test(`lifecycle: ${status}${receiptStatus ? ` (${receiptStatus} receipt)` : ''} unlocks and skips the success callback`, async () => {
+    const f = fixture(async () => ({ hash: actualHash, ...outcome }))
     await assert.rejects(f.start(scope, async () => hash), new RegExp(status))
     assert.equal(f.isBusy(), false)
     assert.equal(f.confirmed.length, 0)
+    assert.equal(f.invalidations(), invalidations)
   })
 }
 

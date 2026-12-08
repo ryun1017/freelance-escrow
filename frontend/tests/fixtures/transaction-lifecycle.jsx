@@ -1,6 +1,6 @@
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { TransactionReceiptNotFoundError } from 'viem'
+import { formatEther, TransactionReceiptNotFoundError } from 'viem'
 import App from '../../src/App'
 import { setTransactionRpc } from './transaction-rpc'
 
@@ -12,6 +12,8 @@ const arbiter = '0x' + '3'.repeat(40)
 const local = '0x7a69'
 const hash = '0x' + 'a'.repeat(64)
 const finalHash = '0x' + 'b'.repeat(64)
+const agreementStates = ['ACTIVE', 'DISPUTED', 'COMPLETED', 'CANCELLED']
+const milestoneStates = ['PENDING', 'SUBMITTED', 'PAID', 'DISPUTED', 'REFUNDED']
 const scenarios = []
 
 function check(condition, message) {
@@ -40,7 +42,8 @@ async function runScenario({ name, run }) {
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
-  const state = { account: client, chain: local, milestone: 0, released: 0n }
+  const state = { account: client, chain: local, agreementState: 0, milestone: 0, deposited: 2n * 10n ** 18n, released: 0n, refunded: 0n }
+  const currentMilestoneStates = () => state.milestones ?? [state.milestone]
   const listeners = new Map()
   const sends = []
   const simulations = []
@@ -75,25 +78,34 @@ async function runScenario({ name, run }) {
   setTransactionRpc({
     async dashboard() {
       dashboardReads += 1
-      return [1, 2].map((id) => ({
-        id, title: `Agreement ${id}`, freelancer, status: 'ACTIVE',
-        depositedWei: 2n * 10n ** 18n, releasedWei: id === 1 ? state.released : 0n, refundedWei: 0n,
-        totalMilestones: 1, completedMilestones: 0,
-      }))
+      if (state.dashboardError) throw state.dashboardError
+      const ids = state.createdAgreementId ? [1, 2, state.createdAgreementId] : [1, 2]
+      return ids.map((id) => {
+        const milestones = id === 1 ? currentMilestoneStates() : [0]
+        return {
+          id, title: `Agreement ${id}`, freelancer, status: id === 1 ? agreementStates[state.agreementState] : 'ACTIVE',
+          depositedWei: state.deposited, releasedWei: id === 1 ? state.released : 0n, refundedWei: id === 1 ? state.refunded : 0n,
+          totalMilestones: milestones.length, completedMilestones: milestones.filter((status) => status === 2 || status === 4).length,
+        }
+      })
     },
     async detail(id) {
       details.push(id)
       return {
-        id, title: `Agreement ${id}`, client, freelancer, arbiter, status: 'ACTIVE',
-        totalDepositedEth: '2', totalReleasedEth: '0', totalRefundedEth: '0',
-        milestones: [{ id: 0, title: 'Milestone 1', amountEth: '1', evidenceCID: '', disputeReason: '',
-          status: ['PENDING', 'SUBMITTED', 'PAID', 'DISPUTED'][state.milestone] }],
+        id, title: `Agreement ${id}`, client, freelancer, arbiter, status: agreementStates[state.agreementState],
+        totalDepositedEth: formatEther(state.deposited), totalReleasedEth: formatEther(state.released),
+        totalRefundedEth: formatEther(state.refunded),
+        milestones: currentMilestoneStates().map((status, id) => ({
+          id, title: `Milestone ${id + 1}`, amountEth: '1', evidenceCID: state.evidence?.[id] ?? '',
+          disputeReason: '', status: milestoneStates[status],
+        })),
       }
     },
-    async timeline(id) { timelines.push(id); return [] },
+    async timeline(id) { timelines.push(id); return id === 1 ? state.events ?? [] : [] },
     async readContract() {
-      return [{ client, freelancer, arbiter, state: 0, totalDeposited: 2n * 10n ** 18n,
-        totalReleased: 0n, totalRefunded: 0n }, [{ state: state.milestone, amount: 10n ** 18n }]]
+      return [{ client, freelancer, arbiter, state: state.agreementState, totalDeposited: state.deposited,
+        totalReleased: state.released, totalRefunded: state.refunded },
+      currentMilestoneStates().map((status) => ({ state: status, amount: 10n ** 18n }))]
     },
     async simulateContract(request) {
       simulations.push(request)
@@ -161,12 +173,12 @@ async function runScenario({ name, run }) {
     if (event === 'chainChanged') state.chain = value
     listeners.get(event)?.(value)
   })
-  const replacement = (reason, changes) => update(() => {
+  const replacement = (reason, changes, { status = 'success', receiptBlockHash = blockHash } = {}) => update(() => {
     const current = receipts.at(-1)
     const original = sentIdentity()
     const replacement = { ...original, ...changes, hash: finalHash }
     state.canonicalTransactions = [replacement]
-    const transactionReceipt = { transactionHash: finalHash, status: 'success', blockNumber: 20n, blockHash }
+    const transactionReceipt = { transactionHash: finalHash, status, blockNumber: 20n, blockHash: receiptBlockHash }
     current.options.onReplaced({ reason, replacedTransaction: original,
       transaction: replacement, transactionReceipt })
     current.resolve(transactionReceipt)
@@ -209,6 +221,81 @@ for (const operation of operations) {
     check(f.dashboardReads() === dashboardBefore + 1, 'Confirmation did not invalidate Dashboard')
   })
 }
+
+scenario('cancelled agreement: pending milestone is closed and read-only for all four roles', async (f) => {
+  f.state.agreementState = 3
+  f.state.milestones = [0, 0]
+  f.state.refunded = 2n * 10n ** 18n
+  f.state.events = [{ eventName: 'RefundClaimed', milestoneId: null, transactionHash: hash, logIndex: 0, timestamp: 1 }]
+  await f.start(['view', client, 0])
+
+  for (const [role, account] of [['CLIENT', client], ['FREELANCER', freelancer], ['ARBITER', arbiter], ['VISITOR', '0x' + '4'.repeat(40)]]) {
+    await f.emit('accountsChanged', [account])
+    check(f.text().includes(`Connected Wallet Role: ${role}`), `Wrong role for ${role}`)
+    const milestones = f.container.querySelectorAll('article')
+    check(milestones.length === 2, 'Cancelled milestones were hidden')
+    for (const milestone of milestones) {
+      check(milestone.textContent.includes('Status: Closed by agreement cancellation'), `Missing closed status for ${role}`)
+      check(!milestone.textContent.includes('PENDING') && !milestone.textContent.includes('REFUNDED'), 'Pending milestone was presented as pending or refunded')
+      check(!milestone.querySelector('button, input, textarea'), `Milestone controls are visible to ${role}`)
+      check(!/Submit Milestone Evidence|Upload to IPFS|Available Actions/.test(milestone.textContent), `Milestone action copy is visible to ${role}`)
+    }
+  }
+  check(f.text().includes('This agreement was cancelled. Its escrow was refunded to the client, and milestone actions are no longer available.'),
+    'Cancellation, refund and action availability are not explained')
+  check(['Total Deposited: 2 ETH', 'Total Released: 0 ETH', 'Total Refunded: 2 ETH'].every((amount) => f.text().includes(amount)),
+    'Agreement escrow amounts changed')
+  check(f.text().includes('ETH Refunded') && f.text().includes(hash), 'Cancelled agreement history was hidden')
+  await f.click('Back to Dashboard')
+  const card = f.container.querySelector('article')
+  check(card.textContent.includes('Settlement StatusCancelled') && !card.querySelector('progress'), 'Cancelled card changed its settlement display')
+  check(card.querySelector('.escrow-balance-track')?.getAttribute('aria-label') === 'Locked 0 ETH, Released 0 ETH, Refunded 2 ETH',
+    'Dashboard cancelled escrow balances changed')
+})
+
+scenario('cancelled agreement: eligibility from non-pending milestone data cannot expose actions', async (f) => {
+  f.state.agreementState = 3
+  f.state.milestones = [1, 3]
+  f.state.refunded = 2n * 10n ** 18n
+  f.state.evidence = ['historical-evidence']
+  await f.start(['view', client, 0])
+  for (const account of [client, freelancer, arbiter]) {
+    await f.emit('accountsChanged', [account])
+    check(!f.container.querySelector('article button, article input, article textarea'), 'A cancelled milestone exposed write controls')
+    check(f.text().includes('historical-evidence'), 'Existing evidence CID was hidden')
+  }
+})
+
+scenario('disputed agreement: eligible milestone actions, dispute refund status and settled count are preserved', async (f) => {
+  f.state.agreementState = 1
+  f.state.milestones = [0, 1, 3, 4]
+  f.state.deposited = 4n * 10n ** 18n
+  f.state.refunded = 10n ** 18n
+  await f.start(['view', freelancer, 0])
+  const cards = () => [...f.container.querySelectorAll('article')]
+  const controls = (index) => [...cards()[index].querySelectorAll('button')].map((button) => button.textContent)
+  await f.update(() => {
+    f.input('#evidence-cid-1-0', 'new-evidence')
+    f.input('#evidence-cid-1-1', 'updated-evidence')
+  })
+  for (const index of [0, 1]) {
+    check(controls(index).includes('Upload to IPFS') && !f.button('Submit Evidence On-Chain', index).disabled,
+      'Freelancer lost evidence submission or update on a disputed agreement')
+  }
+  check(controls(1).includes('Raise Dispute On-Chain') && controls(2).length === 0, 'Freelancer dispute actions changed')
+  await f.emit('accountsChanged', [client])
+  check(controls(0).length === 0 && controls(1).includes('Approve & Pay On-Chain') &&
+    controls(1).includes('Raise Dispute On-Chain') && controls(2).length === 0, 'Client milestone eligibility changed')
+  await f.emit('accountsChanged', [arbiter])
+  check(controls(1).length === 0 && controls(2).includes('Pay Freelancer') && controls(2).includes('Refund Client'),
+    'Arbiter dispute resolution actions changed')
+  check(cards()[3].textContent.includes('Status: REFUNDED') && controls(3).length === 0, 'Dispute refund status or actions changed')
+  await f.click('Back to Dashboard')
+  const progress = cards()[0].querySelector('progress')
+  check(progress?.value === 1 && progress.max === 4, 'Milestones Settled changed after a dispute refund')
+  check(cards()[0].querySelector('.escrow-balance-track')?.getAttribute('aria-label') === 'Locked 3 ETH, Released 0 ETH, Refunded 1 ETH',
+    'Dashboard dispute refund balances changed')
+})
 
 scenario('different writes started in the same tick share one synchronous lock', async (f) => {
   await f.start(operations[2])
@@ -343,21 +430,104 @@ scenario('R10b: an inconsistent canonical receipt keeps the form locked and sile
   check(f.sends.length === 1 && f.dashboardReads() === before + 1, 'Retry sent again or refreshed more than once')
 })
 
-for (const [outcome, message, finish] of [
-  ['cancelled', 'cancelled on-chain', (f) => f.replacement('cancelled', { to: client, input: '0x', value: 0n })],
-  ['replaced', 'different transaction replaced', (f) => f.replacement('replaced', { input: '0x5678' })],
-  ['reverted', 'reverted on-chain', (f) => f.mined('reverted')],
+for (const [outcome, message, finish, dashboardRefreshes] of [
+  ['cancelled', 'cancelled on-chain', (f) => f.replacement('cancelled', { to: client, input: '0x', value: 0n }), 0],
+  ['successful different replacement', 'different transaction replaced', (f) => f.replacement('replaced', { input: '0x5678' }), 1],
+  ['reverted different replacement', 'different transaction replaced',
+    (f) => f.replacement('replaced', { input: '0x5678' }, { status: 'reverted' }), 0],
+  ['reverted original', 'reverted on-chain', (f) => f.mined('reverted'), 0],
 ]) {
-  scenario(`${outcome} shows a scoped error, releases pending and never triggers a success refresh`, async (f) => {
+  scenario(`${outcome} shows a scoped error, unlocks and leaves Detail and Timeline untouched`, async (f) => {
     await f.start(operations[2])
     const before = f.dashboardReads()
     await f.click('Approve & Pay On-Chain')
     await f.broadcast()
     await finish(f)
     check(f.toast('error')?.includes(message) && !f.toast('success'), 'Incorrect terminal feedback')
-    check(!f.pending() && f.dashboardReads() === before && f.details.length === 1 && f.timelines.length === 1, 'Original escrow action was treated as success')
+    check(!f.pending() && f.details.length === 1 && f.timelines.length === 1, 'Original escrow action was treated as success')
+    check(f.dashboardReads() === before + dashboardRefreshes, 'Wrong number of Dashboard-only refreshes')
   })
 }
+
+scenario('UI-24: mined different Create Agreement replacement updates the Dashboard and preserves the draft', async (f) => {
+  await f.start(operations[0])
+  const before = f.dashboardReads()
+  await f.click('Create On-Chain Agreement')
+  check(f.pending() && f.dashboardReads() === before, 'Dashboard refreshed while signing')
+  await f.broadcast()
+  check(f.pending().includes(hash) && f.dashboardReads() === before, 'Dashboard refreshed while confirming')
+  f.state.createdAgreementId = 4
+  await f.replacement('replaced', { input: '0x5678', value: 2n * 10n ** 18n })
+  check(!f.pending() && f.toast('error')?.includes('different transaction replaced') && !f.toast('success'),
+    'The original create did not retain its replacement error and unlock')
+  for (const [placeholder, value] of [
+    ['Website Development', 'Test escrow'], ['Milestone Title', 'Proof'], ['ETH Amount', '1'],
+  ]) {
+    check(f.container.querySelector(`[placeholder="${placeholder}"]`).value === value, `Draft field changed: ${placeholder}`)
+  }
+  const addresses = [...f.container.querySelectorAll('[placeholder="0x..."]')].map((field) => field.value)
+  check(addresses.join() === [freelancer, arbiter].join(), 'Draft participant addresses changed')
+  check(f.dashboardReads() === before + 1 && f.sends.length === 1, 'Dashboard did not refetch exactly once')
+  await f.click('Dashboard')
+  check([...f.container.querySelectorAll('article h3')].some((heading) => heading.textContent === 'Agreement 4'),
+    'The replacement-created agreement was missing without a manual refresh')
+})
+
+scenario('UI-24: Check Receipt Again refreshes Dashboard only after a different replacement is verified', async (f) => {
+  await f.start(operations[2])
+  const before = f.dashboardReads()
+  await f.click('Approve & Pay On-Chain')
+  await f.broadcast()
+  const wrongBlockHash = '0x' + 'd'.repeat(64)
+  await f.replacement('replaced', { input: '0x5678' }, { receiptBlockHash: wrongBlockHash })
+  check(f.pending().includes('Receipt unavailable') && !f.toast('error') && !f.toast('success') && f.dashboardReads() === before,
+    'Invalid initial receipt produced a terminal outcome or refreshed data')
+
+  const receiptHashes = []
+  let receiptBlockHash = wrongBlockHash
+  f.state.receiptRpc = {
+    async getTransactionReceipt({ hash: requested }) {
+      receiptHashes.push(requested)
+      return { transactionHash: finalHash, blockNumber: 20n, blockHash: receiptBlockHash, status: 'success' }
+    },
+  }
+  await f.click('Check Receipt Again')
+  check(f.pending().includes('Receipt unavailable') && f.dashboardReads() === before, 'Invalid retry refreshed the Dashboard')
+  receiptBlockHash = f.blockHash
+  f.state.createdAgreementId = 4
+  await f.update(() => {
+    const retry = f.button('Check Receipt Again')
+    retry.click()
+    retry.click()
+  })
+  check(!f.pending() && f.toast('error')?.includes('different transaction replaced') && !f.toast('success'),
+    'Verified retry changed the original transaction outcome')
+  check(f.sends.length === 1 && f.receipts.length === 1 && receiptHashes.join() === [finalHash, finalHash].join(),
+    'Retry resent the write or checked the receipt redundantly')
+  check(f.dashboardReads() === before + 1 && f.details.length === 1 && f.timelines.length === 1,
+    'Verified retry did not refresh only the Dashboard exactly once')
+  await f.click('Back to Dashboard')
+  check([...f.container.querySelectorAll('article h3')].some((heading) => heading.textContent === 'Agreement 4'),
+    'The refreshed snapshot was missing after recovery')
+})
+
+scenario('UI-24: a failed Dashboard read leaves the replacement error and write lock settled', async (f) => {
+  await f.start(operations[2])
+  const before = f.dashboardReads()
+  await f.click('Approve & Pay On-Chain')
+  await f.broadcast()
+  f.state.dashboardError = new Error('Dashboard RPC failed')
+  await f.replacement('replaced', { input: '0x5678' })
+  check(!f.pending() && f.toast('error')?.includes('different transaction replaced') && !f.toast('success'),
+    'Dashboard failure changed the terminal replacement outcome or held the lock')
+  check(f.dashboardReads() === before + 1 && f.details.length === 1 && f.timelines.length === 1,
+    'Dashboard failure caused a duplicate read or a scoped refresh')
+  await f.click('Approve & Pay On-Chain')
+  check(f.sends.length === 2, 'A new explicit write was still locked')
+  await f.update(() => f.sends[1].reject(Object.assign(new Error('User rejected'), { code: 4001 })))
+  await f.click('Back to Dashboard')
+  check(f.text().includes('Blockchain error: Dashboard RPC failed'), 'Dashboard read failure was not reported separately')
+})
 
 scenario('pending upload excludes evidence submission and cancellation preserves the AbortController guard', async (f) => {
   await f.start(operations[1])

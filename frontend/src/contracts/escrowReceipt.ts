@@ -7,10 +7,10 @@ import { waitForTransactionReceipt } from 'viem/actions'
 import { escrowPublicClient } from './escrowClient'
 import { ESCROW_CHAIN_ID } from './escrowConfig'
 
-export interface EscrowReceipt {
-  hash: Hash
-  status: 'success' | 'reverted' | 'cancelled' | 'replaced'
-}
+export type EscrowReceipt = { hash: Hash } & (
+  { status: 'success' | 'reverted' | 'cancelled' } |
+  { status: 'replaced'; receiptStatus: TransactionReceipt['status'] }
+)
 
 type TransactionIdentity = Readonly<Pick<Transaction, 'hash' | 'from' | 'nonce' | 'to' | 'input' | 'value'>>
 
@@ -106,7 +106,9 @@ async function validateReceipt(
   }
 
   const cancelled = identity.from.toLowerCase() === identity.to?.toLowerCase() && identity.value === 0n
-  return { hash: receipt.transactionHash, status: cancelled ? 'cancelled' : 'replaced' }
+  return cancelled
+    ? { hash: receipt.transactionHash, status: 'cancelled' }
+    : { hash: receipt.transactionHash, status: 'replaced', receiptStatus: receipt.status }
 }
 
 function findReplacement(transactions: Transaction[], original: TransactionIdentity) {

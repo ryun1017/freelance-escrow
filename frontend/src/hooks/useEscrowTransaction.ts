@@ -4,10 +4,10 @@ import { confirmEscrowReceipt, getEscrowReceiptStartBlock } from '../contracts/e
 import { createEscrowTransactions, type PendingTransaction, type TransactionScope, type TransactionTarget } from '../contracts/escrowTransactions'
 import { ESCROW_CHAIN_ID } from '../contracts/escrowConfig'
 
-export function useAppTransactions(onConfirmed: (scope: TransactionScope) => void) {
+export function useAppTransactions(onConfirmed: (scope: TransactionScope) => void, onReplacementSucceeded: () => void) {
   const [pending, publish] = useState<PendingTransaction | null>(null)
   const [controller] = useState(() => createEscrowTransactions(
-    confirmEscrowReceipt, publish, onConfirmed, getEscrowReceiptStartBlock,
+    confirmEscrowReceipt, publish, onConfirmed, onReplacementSucceeded, getEscrowReceiptStartBlock,
   ))
   return { pending, ...controller }
 }

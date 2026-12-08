@@ -50,6 +50,7 @@ function AgreementDetail({
 
   const currentResult = result?.context === context ? result : null
   const agreement = currentResult?.agreement ?? null
+  const isCancelled = agreement?.status === 'CANCELLED'
   const loading = currentResult?.refreshVersion !== refreshVersion
   const error = loading ? '' : currentResult?.error ?? ''
 
@@ -194,6 +195,13 @@ function AgreementDetail({
 
           <h3>Milestones ({agreement.milestones.length})</h3>
 
+          {isCancelled && (
+            <p>
+              This agreement was cancelled. Its escrow was refunded to the client,
+              and milestone actions are no longer available.
+            </p>
+          )}
+
           {agreement.milestones.map((milestone) => (
             <article
               key={milestone.id}
@@ -215,7 +223,8 @@ function AgreementDetail({
               </p>
 
               <p>
-                <strong>Status:</strong> {milestone.status}
+                <strong>Status:</strong>{' '}
+                {isCancelled ? 'Closed by agreement cancellation' : milestone.status}
               </p>
 
 
@@ -229,7 +238,7 @@ function AgreementDetail({
                 </p>
               )}
 
-              {role === 'FREELANCER' &&
+              {isCancelled ? null : role === 'FREELANCER' &&
               (milestone.status === 'PENDING' ||
                 milestone.status === 'SUBMITTED') ? (
                 <>
