@@ -74,6 +74,7 @@ class MockProvider {
 function agreement(title, id = 1, status = 'PENDING') {
   return {
     id, title, client, freelancer, arbiter, status: 'ACTIVE',
+    depositedWei: 2n * 10n ** 18n, releasedWei: status === 'PAID' ? 10n ** 18n : 0n, refundedWei: 0n,
     totalDepositedEth: '2', totalReleasedEth: status === 'PAID' ? '1' : '0', totalRefundedEth: '0',
     milestones: [{
       id: 0, title: 'Proof of work', status, amountEth: '1', disputeReason: '',
@@ -84,7 +85,7 @@ function agreement(title, id = 1, status = 'PENDING') {
 
 function dashboardAgreement(releasedWei) {
   return {
-    id: 1, title: 'Dashboard Agreement', freelancer, depositedWei: 2n * 10n ** 18n,
+    id: 1, title: 'Dashboard Agreement', client, freelancer, arbiter, depositedWei: 2n * 10n ** 18n,
     releasedWei, refundedWei: 0n, totalMilestones: 1, completedMilestones: 0, status: 'ACTIVE',
   }
 }
@@ -246,7 +247,7 @@ scenario('agreement: confirmed transaction refreshes Detail, Dashboard, Balance 
   await resolve(timelines[0], [])
   await resolve(reads[1], agreement('Agreement after confirmation', 1, 'PAID'))
   check(text().includes('Agreement after confirmation') && text().includes('demo-evidence-after-confirmation'), 'Detail did not update')
-  check(text().includes('timeline-after-confirmation'), 'New timeline was overwritten or hidden')
+  check(container.querySelector('.detail-event code')?.title === 'timeline-after-confirmation', 'New timeline was overwritten or hidden')
   await click('Back to Dashboard')
   const bar = container.querySelector('.escrow-balance-track')
   check(bar?.getAttribute('aria-label') === 'Locked 1 ETH, Released 1 ETH, Refunded 0 ETH', 'Refreshed wei did not reach Balance Bar')
@@ -434,6 +435,110 @@ scenario('shell: wallet copy uses the full account and provides success or manua
     if (original) Object.defineProperty(navigator, 'clipboard', original)
     else delete navigator.clipboard
   }
+})
+
+scenario('detail: precise escrow, copy and You marker follow the verified participant context', async ({
+  detail, reads, resolve, container, update, text,
+}) => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  let copied
+  let unavailable = false
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    async writeText(address) {
+      if (unavailable) throw new Error('Clipboard unavailable in fixture')
+      copied = address
+    },
+  } })
+  const depositedWei = 9007199254740993123456789012345678n
+  const data = { ...agreement('Escrow precision', 1, 'PAID'), status: 'COMPLETED', depositedWei,
+    releasedWei: depositedWei - 2n, refundedWei: 1n }
+  const markedRole = () => container.querySelector('.detail-participant dt:has(.status-badge)')?.textContent.trim()
+  const copy = (role) => update(() => container.querySelector(`button[aria-label="Copy ${role} address"]`).click())
+  try {
+    await detail()
+    await resolve(reads[0], data)
+    const values = [...container.querySelectorAll('.detail-payment dd')].map((value) => value.textContent)
+    check(values.join('|') === '9007199254740993.123456789012345678 ETH|9007199254740993.123456789012345676 ETH|0.000000000000000001 ETH|0.000000000000000001 ETH',
+      'Payment Overview changed exact wei values')
+    check(container.querySelector('.detail-balance .escrow-balance-track').getAttribute('aria-label').includes('Locked 0.000000000000000001 ETH'),
+      'Balance Bar and Payment Overview disagree')
+    check(markedRole() === 'Freelancer You', 'Initial participant marker is incorrect')
+    await copy('Arbiter')
+    check(copied === arbiter && text().includes('Copied to clipboard'), 'Copy did not use the full participant address')
+    unavailable = true
+    await copy('Client')
+    check(text().includes(`Copy manually: ${client}`), 'Copy fallback did not expose the full address')
+    await detail({ connectedAccount: client })
+    check(!container.querySelector('.detail-participants'), 'Account switch displayed stale participant details')
+    await resolve(reads[1], data)
+    check(markedRole() === 'Client You' && !text().includes('Copied to clipboard'), 'Participant marker or feedback was stale')
+    await detail({ connectedAccount: client, connectedChainId: 1 })
+    await resolve(reads[2], data)
+    check(!markedRole() && text().includes('Connected Wallet Role: VISITOR') && text().includes('Switch MetaMask to Hardhat Local'),
+      'Wrong network kept a participant role')
+    await detail({ connectedAccount: null })
+    await resolve(reads[3], data)
+    check(!markedRole() && text().includes('Connect MetaMask to identify your role.'), 'Disconnected context kept a participant role')
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original)
+    else delete navigator.clipboard
+  }
+})
+
+scenario('detail: timeline preserves event order and ko-KR date, with loading, retry and full hash copy', async ({
+  detail, reads, resolve, reject, container, rpc, click, update, text,
+}) => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  let copied
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(value) { copied = value } } })
+  const timelineReads = []
+  rpc.timeline = () => {
+    const read = deferred()
+    timelineReads.push(read)
+    return read.promise
+  }
+  const firstHash = '0x' + 'a'.repeat(64)
+  const timestamp = 1765000000
+  try {
+    await detail()
+    check(text().includes('Loading Agreement from blockchain'), 'Missing agreement loading state')
+    await resolve(reads[0], agreement('Timeline test'))
+    check(text().includes('Loading blockchain events...') && container.querySelector('.detail-timeline-header button').disabled,
+      'Timeline loading state or refresh guard missing')
+    await reject(timelineReads[0], 'Timeline RPC unavailable')
+    check(text().includes('Failed to load timeline: Timeline RPC unavailable'), 'Timeline read error was hidden')
+    await click('Refresh Timeline')
+    await resolve(timelineReads[1], [])
+    check(text().includes('No blockchain events found for this agreement.'), 'Missing timeline empty state')
+    await click('Refresh Timeline')
+    await resolve(timelineReads[2], [
+      { eventName: 'EscrowCreated', milestoneId: null, transactionHash: firstHash, blockNumber: 12n, logIndex: 1, timestamp },
+      { eventName: 'Deposited', milestoneId: null, transactionHash: firstHash, blockNumber: 12n, logIndex: 2, timestamp },
+      { eventName: 'DisputeRaised', milestoneId: 1, transactionHash: '0x' + 'b'.repeat(64), blockNumber: 13n, logIndex: 0, timestamp: timestamp + 2 },
+    ])
+    const events = [...container.querySelectorAll('.detail-event')]
+    check(events.map((event) => event.querySelector('h4').textContent).join('|') === 'Agreement Created|ETH Deposited|Dispute Raised',
+      'Timeline changed block and log order')
+    check(events[0].querySelector('time').textContent === new Date(timestamp * 1000).toLocaleString('ko-KR') &&
+      events[2].textContent.includes('Milestone #2'), 'Timeline lost ko-KR or milestone context')
+    const displayed = events[0].querySelector('code')
+    check(displayed.title === firstHash && displayed.textContent.length < firstHash.length, 'Timeline did not shorten the displayed hash')
+    await update(() => events[0].querySelector('button[aria-label="Copy transaction hash"]').click())
+    check(copied === firstHash && events[0].textContent.includes('Copied to clipboard') && !events[0].querySelector('a'),
+      'Timeline did not copy the full hash or introduced an explorer link')
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original)
+    else delete navigator.clipboard
+  }
+})
+
+scenario('detail: empty and failed agreement reads have separate states', async ({ detail, reads, resolve, reject, text }) => {
+  await detail()
+  await reject(reads[0], 'Cannot read agreement')
+  check(text().includes('Blockchain error: Cannot read agreement') && !text().includes('Agreement not found.'), 'Read failure was replaced by an empty state')
+  await detail({ agreementId: 2 })
+  await resolve(reads[1], null)
+  check(text().includes('Agreement not found.') && !text().includes('Cannot read agreement'), 'Empty result retained a previous error')
 })
 
 async function run() {

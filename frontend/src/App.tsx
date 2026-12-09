@@ -26,6 +26,10 @@ function App() {
 
   const [page, setPage] = useState<AppPage>('dashboard')
 
+  function navigate(nextPage: 'dashboard' | 'create') {
+    if (nextPage === 'dashboard' || isCorrectNetwork) setPage(nextPage)
+  }
+
   const [selectedAgreementId, setSelectedAgreementId] =
     useState<number | null>(null)
 
@@ -98,7 +102,7 @@ function App() {
       page={page}
       agreementId={selectedAgreementId}
       wallet={{ account, chainId, networkName, isCorrectNetwork, loading, onConnect: connectWallet }}
-      onNavigate={setPage}
+      onNavigate={navigate}
       feedback={
         <>
           {securityWarning && <p className="notice notice-warning" role="alert">{securityWarning}</p>}
@@ -130,45 +134,20 @@ function App() {
     >
 
       {page === 'dashboard' && (
-        <section>
-          <div className="page-toolbar">
-            <p>Balances and activity across all on-chain agreements.</p>
-            <button
-              type="button"
-              className="button button-outline"
-              disabled={agreementsLoading}
-              onClick={invalidateDashboard}
-            >
-              {agreementsLoading
-                ? 'Loading...'
-                : 'Refresh Blockchain Data'}
-            </button>
-          </div>
-
-          {agreementsLoading && (
-            <p className="notice" role="status">
-              Loading agreements from smart contract...
-            </p>
-          )}
-
-          {!agreementsLoading && agreementsError && (
-            <p className="notice notice-error" role="alert">
-              Blockchain error: {agreementsError}
-            </p>
-          )}
-
-          {!agreementsLoading &&
-            !agreementsError &&
-            agreements !== null && (
-              <Dashboard
-                agreementData={agreements}
-                onViewDetails={(agreementId) => {
-                  setSelectedAgreementId(agreementId)
-                  setPage('detail')
-                }}
-              />
-            )}
-        </section>
+        <Dashboard
+          data={agreementsLoading ? { status: 'loading' }
+            : agreements ? { status: 'ready', agreements }
+              : { status: 'error', message: agreementsError || 'Failed to load blockchain agreements.' }}
+          wallet={account === null ? { status: 'disconnected' }
+            : isCorrectNetwork ? { status: 'ready', address: account }
+              : { status: 'wrong-network' }}
+          onCreate={() => navigate('create')}
+          onRefresh={invalidateDashboard}
+          onViewDetails={(agreementId) => {
+            setSelectedAgreementId(agreementId)
+            setPage('detail')
+          }}
+        />
       )}
       <EscrowTransactionsContext value={{ ...transactions, account, chainId }}>
         {page === 'create' && (

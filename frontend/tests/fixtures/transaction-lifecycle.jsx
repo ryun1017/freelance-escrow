@@ -91,11 +91,14 @@ async function runScenario({ name, run, viewportWidth }) {
     async dashboard() {
       dashboardReads += 1
       if (state.dashboardError) throw state.dashboardError
+      if (state.dashboardRead) return state.dashboardRead.promise
+      if (state.dashboardAgreements) return state.dashboardAgreements
       const ids = state.createdAgreementId ? [1, 2, state.createdAgreementId] : [1, 2]
       return ids.map((id) => {
         const milestones = id === 1 ? currentMilestoneStates() : [0]
         return {
-          id, title: `Agreement ${id}`, freelancer, status: id === 1 ? agreementStates[state.agreementState] : 'ACTIVE',
+          id, title: id === 1 && state.dashboardTitle ? state.dashboardTitle : `Agreement ${id}`,
+          client, freelancer, arbiter, status: id === 1 ? agreementStates[state.agreementState] : 'ACTIVE',
           depositedWei: state.deposited, releasedWei: id === 1 ? state.released : 0n, refundedWei: id === 1 ? state.refunded : 0n,
           totalMilestones: milestones.length, completedMilestones: milestones.filter((status) => status === 2 || status === 4).length,
         }
@@ -104,12 +107,13 @@ async function runScenario({ name, run, viewportWidth }) {
     async detail(id) {
       details.push(id)
       return {
-        id, title: `Agreement ${id}`, client, freelancer, arbiter, status: agreementStates[state.agreementState],
+        id, title: state.detailTitle ?? `Agreement ${id}`, client, freelancer, arbiter, status: agreementStates[state.agreementState],
+        depositedWei: state.deposited, releasedWei: state.released, refundedWei: state.refunded,
         totalDepositedEth: formatEther(state.deposited), totalReleasedEth: formatEther(state.released),
         totalRefundedEth: formatEther(state.refunded),
         milestones: currentMilestoneStates().map((status, id) => ({
-          id, title: `Milestone ${id + 1}`, amountEth: '1', evidenceCID: state.evidence?.[id] ?? '',
-          disputeReason: '', status: milestoneStates[status],
+          id, title: state.milestoneTitle ?? `Milestone ${id + 1}`, amountEth: '1', evidenceCID: state.evidence?.[id] ?? '',
+          disputeReason: state.disputeReasons?.[id] ?? '', status: milestoneStates[status],
         })),
       }
     },
@@ -156,11 +160,14 @@ async function runScenario({ name, run, viewportWidth }) {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value').set.call(element, value)
     element.dispatchEvent(new Event('input', { bubbles: true }))
   }
+  const mount = (account, strict = false) => {
+    state.account = account
+    return update(() => root.render(strict ? <StrictMode><App /></StrictMode> : <App />))
+  }
   const start = async (operation, strict = false) => {
     const [type, account, milestone] = operation
-    state.account = account
     state.milestone = milestone
-    await update(() => root.render(strict ? <StrictMode><App /></StrictMode> : <App />))
+    await mount(account, strict)
     if (type === 'create') {
       await click('Create Agreement')
       await update(() => {
@@ -198,7 +205,7 @@ async function runScenario({ name, run, viewportWidth }) {
 
   try {
     await run({
-      container, state, sends, simulations, receipts, details, timelines, update, start, click, button, input, text,
+      container, state, sends, simulations, receipts, details, timelines, update, mount, start, click, button, input, text,
       broadcast, mined, emit, replacement, sentIdentity, blockHash, dashboardReads: () => dashboardReads,
       toast: (type) => container.querySelector(`.escrow-toast-${type}`)?.textContent,
       pending: () => container.querySelector('[aria-label="Pending escrow transaction"]')?.textContent,
@@ -248,7 +255,7 @@ scenario('cancelled agreement: pending milestone is closed and read-only for all
     const milestones = f.container.querySelectorAll('article')
     check(milestones.length === 2, 'Cancelled milestones were hidden')
     for (const milestone of milestones) {
-      check(milestone.textContent.includes('Status: Closed by agreement cancellation'), `Missing closed status for ${role}`)
+      check(milestone.querySelector('.milestone-status')?.textContent === 'Closed by agreement cancellation', `Missing closed status for ${role}`)
       check(!milestone.textContent.includes('PENDING') && !milestone.textContent.includes('REFUNDED'), 'Pending milestone was presented as pending or refunded')
       check(!milestone.querySelector('button, input, textarea'), `Milestone controls are visible to ${role}`)
       check(!/Submit Milestone Evidence|Upload to IPFS|Available Actions/.test(milestone.textContent), `Milestone action copy is visible to ${role}`)
@@ -256,9 +263,11 @@ scenario('cancelled agreement: pending milestone is closed and read-only for all
   }
   check(f.text().includes('This agreement was cancelled. Its escrow was refunded to the client, and milestone actions are no longer available.'),
     'Cancellation, refund and action availability are not explained')
-  check(['Total Deposited: 2 ETH', 'Total Released: 0 ETH', 'Total Refunded: 2 ETH'].every((amount) => f.text().includes(amount)),
+  check([...f.container.querySelectorAll('.detail-payment dd')].map((value) => value.textContent).join('|') ===
+    '2 ETH|0 ETH|2 ETH|0 ETH',
     'Agreement escrow amounts changed')
-  check(f.text().includes('ETH Refunded') && f.text().includes(hash), 'Cancelled agreement history was hidden')
+  check(!f.container.querySelector('.detail-progress') && f.text().includes('ETH Refunded') &&
+    f.container.querySelector('.detail-event code')?.title === hash, 'Cancelled agreement progress or history changed')
   await f.click('Back to Dashboard')
   const card = f.container.querySelector('article')
   check(card.textContent.includes('Settlement StatusCancelled') && !card.querySelector('progress'), 'Cancelled card changed its settlement display')
@@ -302,7 +311,8 @@ scenario('disputed agreement: eligible milestone actions, dispute refund status 
   await f.emit('accountsChanged', [arbiter])
   check(controls(1).length === 0 && controls(2).includes('Pay Freelancer') && controls(2).includes('Refund Client'),
     'Arbiter dispute resolution actions changed')
-  check(cards()[3].textContent.includes('Status: REFUNDED') && controls(3).length === 0, 'Dispute refund status or actions changed')
+  check(cards()[3].querySelector('.milestone-status')?.textContent === 'REFUNDED' && controls(3).length === 0,
+    'Dispute refund status or actions changed')
   await f.click('Back to Dashboard')
   const progress = cards()[0].querySelector('progress')
   check(progress?.value === 1 && progress.max === 4, 'Milestones Settled changed after a dispute refund')
@@ -576,6 +586,140 @@ scenario('account change during simulation prevents sending the old wallet reque
   check(f.sends.length === 0 && !f.pending() && !f.toast('error'), 'Old simulation sent or notified after an account switch')
 })
 
+scenario('dashboard: scope uses every full participant address and combines with status without changing totals', async (f) => {
+  const account = '0x' + 'ab'.repeat(20)
+  const uppercase = '0x' + account.slice(2).toUpperCase()
+  const lookalike = account.slice(0, 6) + 'cd'.repeat(16) + account.slice(-4)
+  const visitor = '0x' + '9'.repeat(40)
+  f.state.dashboardAgreements = [
+    { status: 'ACTIVE', client: uppercase },
+    { status: 'DISPUTED', freelancer: account },
+    { status: 'CANCELLED', arbiter: uppercase, refundedWei: 10n ** 18n },
+    { status: 'ACTIVE', freelancer: lookalike },
+    { status: 'COMPLETED', client: lookalike, releasedWei: 10n ** 18n },
+  ].map((overrides, index) => ({
+    id: index + 1, title: `Scope agreement ${index + 1}`, client, freelancer, arbiter,
+    depositedWei: 10n ** 18n, releasedWei: 0n, refundedWei: 0n,
+    totalMilestones: 1, completedMilestones: index === 4 ? 1 : 0, ...overrides,
+  }))
+  await f.mount(account)
+  const cards = () => [...f.container.querySelectorAll('.agreement-card h3')].map((heading) => heading.textContent)
+  const count = () => f.container.querySelector('.agreement-count').textContent
+  const totals = () => [...f.container.querySelectorAll('.stat-card h3')].map((heading) => heading.textContent).join('|')
+  const platformTotals = '5|5 ETH|1 ETH|1 ETH|3 ETH'
+  const checkCards = (...ids) => {
+    const expected = ids.map((id) => `Scope agreement ${id}`)
+    check(cards().join() === expected.join() && count() === `${ids.length} ${ids.length === 1 ? 'agreement' : 'agreements'}`,
+      `Expected cards ${expected.join(', ')} and matching count, got ${cards().join(', ')}`)
+    check(totals() === platformTotals, 'Agreement filters changed platform statistics')
+  }
+
+  check(f.button('All Agreements').getAttribute('aria-pressed') === 'true' &&
+    f.button('All statuses').getAttribute('aria-pressed') === 'true', 'Wrong default scope or status')
+  checkCards(1, 2, 3, 4, 5)
+  await f.click('My Agreements')
+  checkCards(1, 2, 3)
+  await f.click('Active')
+  checkCards(1)
+  await f.click('Completed')
+  checkCards()
+  check(f.text().includes('No agreements match this status.'), 'Missing status-filter empty state')
+  await f.click('All Agreements')
+  checkCards(5)
+  await f.click('All statuses')
+  await f.click('My Agreements')
+  await f.emit('accountsChanged', [lookalike])
+  checkCards(4, 5)
+  await f.emit('accountsChanged', [visitor])
+  checkCards()
+  check(f.text().includes('This wallet is not a participant in any agreement.'), 'Missing visitor empty state')
+  await f.click('All Agreements')
+  checkCards(1, 2, 3, 4, 5)
+  check(f.dashboardReads() === 1, 'Client-side scope triggered a chain read')
+})
+
+scenario('dashboard: My Agreements rejects stale context and the hero shares the create network gate', async (f) => {
+  await f.mount(client)
+  const heroCreate = () => f.container.querySelector('.dashboard-create')
+  await f.click('My Agreements')
+  check(f.container.querySelectorAll('.agreement-card').length === 2 && !heroCreate().disabled,
+    'Verified wallet cannot see its agreements or the create CTA')
+  await f.emit('chainChanged', '0x1')
+  check(f.text().includes('Switch MetaMask to Hardhat Local to view your agreements.') &&
+    !f.container.querySelector('.agreement-card'), 'Wrong-network wallet kept its scoped cards')
+  await f.update(() => heroCreate().click())
+  check(heroCreate().disabled && f.container.querySelector('h1').textContent === 'Dashboard', 'Wrong network opened the create form')
+  await f.click('All Agreements')
+  check(f.container.querySelectorAll('.agreement-card').length === 2, 'Wrong network blocked public agreement cards')
+  await f.click('My Agreements')
+  await f.emit('accountsChanged', [])
+  check(heroCreate().disabled && f.text().includes('Connect MetaMask to view your agreements.') &&
+    !f.container.querySelector('.agreement-card'), 'Disconnected wallet kept its scoped cards or write access')
+  await f.emit('chainChanged', local)
+  await f.emit('accountsChanged', [client])
+  check(!heroCreate().disabled && f.container.querySelectorAll('.agreement-card').length === 2, 'Valid wallet context was not restored')
+  await f.update(() => heroCreate().click())
+  check(f.container.querySelector('h1').textContent === 'Create Agreement' && f.container.querySelector('#create-project-title'),
+    'Hero CTA did not open the real create form')
+})
+
+scenario('dashboard: loading, empty chain and RPC errors show distinct states without fallback data', async (f) => {
+  const read = deferred()
+  f.state.dashboardRead = read
+  await f.mount(client)
+  const refresh = () => f.button('Refresh Blockchain Data')
+  check(refresh().disabled && f.text().includes('Loading agreements from smart contract...') &&
+    !f.container.querySelector('.stat-card, .agreement-card'), 'Loading presented fabricated balances or agreements')
+  await f.update(() => read.resolve([]))
+  check(!refresh().disabled && f.text().includes('No agreements have been created on-chain yet.') &&
+    f.container.querySelector('.agreement-count').textContent === '0 agreements' && !f.container.querySelector('.agreement-card'),
+    'An empty chain showed fallback data or the wrong empty state')
+  f.state.dashboardError = new Error('Dashboard unavailable')
+  await f.click('Refresh Blockchain Data')
+  check(f.container.querySelector('[role="alert"]').textContent.includes('Blockchain error: Dashboard unavailable') &&
+    !f.container.querySelector('.stat-card, .agreement-card') && !refresh().disabled, 'RPC error was hidden or replaced with fallback data')
+  delete f.state.dashboardError
+  delete f.state.dashboardRead
+  await f.click('Refresh Blockchain Data')
+  check(f.container.querySelectorAll('.agreement-card').length === 2 && !f.text().includes('Blockchain error: Dashboard unavailable'),
+    'Refresh did not recover the on-chain snapshot')
+})
+
+scenario('detail: milestones distinguish valid, legacy and missing evidence plus active and historical disputes', async (f) => {
+  const cid = 'bafybeihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku'
+  const legacy = 'demo-evidence'
+  const invalid = `${cid}/../proof`
+  f.state.agreementState = 1
+  f.state.milestones = [0, 1, 2, 3, 4]
+  f.state.evidence = ['', cid, legacy, invalid, '']
+  f.state.disputeReasons = ['', '', 'Original scope was clarified.', 'Review requires a revised delivery.', 'The delivered scope was incomplete.']
+  await f.start(['view', arbiter, 0])
+  const cards = [...f.container.querySelectorAll('.milestone-card')]
+  check(cards.map((card) => card.querySelector('.milestone-status').textContent).join('|') ===
+    'PENDING|SUBMITTED|PAID|DISPUTED|REFUNDED', 'Rendered status badges do not match on-chain outcomes')
+  const progress = f.container.querySelector('.detail-progress progress')
+  check(progress?.value === 2 && progress.max === 5, 'Paid/refunded settlement count is incorrect')
+  check(cards[0].textContent.includes('No evidence submitted yet.') &&
+    cards[0].textContent.includes('Waiting for the freelancer to submit evidence.'), 'Pending milestone lost evidence/action guidance')
+  const link = cards[1].querySelector('.detail-evidence a')
+  check(link?.href === `https://gateway.pinata.cloud/ipfs/${cid}` && link.target === '_blank' &&
+    link.rel === 'noopener noreferrer', 'Valid evidence lost its safe IPFS link')
+  for (const [index, evidence] of [[2, legacy], [3, invalid]]) {
+    const section = cards[index].querySelector('.detail-evidence')
+    check(section.textContent.includes(evidence) && !section.querySelector('a') &&
+      section.textContent.includes('No valid IPFS link is available.'), 'Legacy/invalid evidence was hidden or linked')
+  }
+  for (const index of [2, 4]) {
+    check(cards[index].querySelector('.detail-dispute h5')?.textContent === 'Historical dispute reason' &&
+      cards[index].textContent.includes(f.state.disputeReasons[index]) && !cards[index].querySelector('.detail-milestone-action'),
+      'A resolved dispute retained active messaging or actions')
+  }
+  check(cards[3].querySelector('.detail-dispute h5')?.textContent === 'Active dispute' &&
+    cards[3].textContent.includes(f.state.disputeReasons[3]) &&
+    [...cards[3].querySelectorAll('button')].map((button) => button.textContent).join('|') === 'Pay Freelancer|Refund Client',
+    'Active dispute lost its reason or arbiter actions')
+})
+
 function luminance(color) {
   const channels = color.match(/\d+(?:\.\d+)?/g).slice(0, 3).map((channel) => {
     const value = Number(channel) / 255
@@ -604,6 +748,12 @@ for (const width of [1440, 1024, 768, 390]) {
     }
 
     f.state.evidence = ['bafybeihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku']
+    f.state.dashboardTitle = 'Long project title ' + 'escrow'.repeat(15)
+    f.state.detailTitle = 'Agreement with a long project title ' + 'escrow'.repeat(12)
+    f.state.milestoneTitle = 'Milestone with a long title ' + 'deliverable'.repeat(8)
+    f.state.milestones = [1, 3]
+    f.state.disputeReasons = ['', 'Delivery requires ' + 'clarification'.repeat(26)]
+    f.state.events = [{ eventName: 'DisputeRaised', milestoneId: 1, transactionHash: hash, blockNumber: 4n, logIndex: 0, timestamp: 1 }]
     await f.start(operations[2])
     check(view.innerWidth === width, `Fixture viewport was ${view.innerWidth}px instead of ${width}px`)
     check(view.matchMedia('(prefers-color-scheme: dark)').matches, 'Fixture did not emulate a dark color scheme')
@@ -615,6 +765,12 @@ for (const width of [1440, 1024, 768, 390]) {
     checkContrast('.milestone-card h4', '.milestone-card')
     checkContrast('.milestone-card a', '.milestone-card')
     checkContrast('textarea', 'textarea', '::placeholder')
+    const milestoneList = get('.detail-work').getBoundingClientRect()
+    const participants = get('.detail-participants').getBoundingClientRect()
+    check(width === 1440 ? participants.left >= milestoneList.right : participants.top >= milestoneList.bottom,
+      'Participants did not move between desktop and narrow layouts')
+    check(get('.detail-event code').title === hash && get('.detail-dispute').textContent.includes(f.state.disputeReasons[1]),
+      'Long dispute reason or transaction hash was lost')
     const reason = get('textarea')
     reason.focus()
     check(reason.matches(':focus-visible') && style(reason).outlineStyle === 'solid', 'Text field lacks a visible focus ring')
@@ -639,6 +795,10 @@ for (const width of [1440, 1024, 768, 390]) {
     check(nav.querySelector('[aria-current="page"]').textContent === 'Dashboard', 'Dashboard active state is missing')
     checkContrast('.stat-card p', '.stat-card')
     checkContrast('.wallet-network .status-badge', '.wallet-network .status-badge')
+    const columns = style(get('.agreement-grid')).gridTemplateColumns.split(' ').length
+    check(columns === (width === 1440 ? 3 : width === 390 ? 1 : 2), 'Dashboard grid used the wrong column count')
+    const actions = [...f.container.querySelectorAll('.view-details-button')].map((button) => button.getBoundingClientRect())
+    if (columns > 1) check(actions[0].top === actions[1].top, 'Actions in a card row did not align')
     checkFit('Dashboard')
 
     if (width === 390) {

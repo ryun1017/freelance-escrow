@@ -9,13 +9,17 @@ import {
   type OnChainAgreementDetail,
 } from '../contracts/escrowDetailAdapter'
 import EvidenceSubmission from '../components/EvidenceSubmission'
-import MilestoneEvidence from '../components/MilestoneEvidence'
 import MilestoneApproval from '../components/MilestoneApproval'
 import DisputeSubmission from '../components/DisputeSubmission'
 import DisputeResolution from '../components/DisputeResolution'
 import AgreementCancellation from '../components/AgreementCancellation'
 import Toast, { type ToastType } from '../components/Toast'
 import AgreementTimeline from '../components/AgreementTimeline'
+import AgreementMilestoneCard from '../components/AgreementMilestoneCard'
+import AgreementPaymentOverview from '../components/AgreementPaymentOverview'
+import CopyValue from '../components/CopyValue'
+import DashboardIcon from '../components/DashboardIcon'
+import './AgreementDetail.css'
 
 
 interface AgreementDetailProps {
@@ -105,207 +109,178 @@ function AgreementDetail({
     }
   }
 
+  const milestones = agreement?.milestones ?? []
+  const settled = milestones.filter(({ status }) => status === 'PAID' || status === 'REFUNDED').length
+
   return (
-    <section className="agreement-page">
-      <button type="button" className="button button-outline" onClick={onBack}>
-        Back to Dashboard
+    <section className="agreement-detail-page">
+      <button type="button" className="button button-ghost detail-back" onClick={onBack}>
+        <DashboardIcon name="arrow" />Back to Dashboard
       </button>
 
       {loading && (
-        <p className="notice" role="status">
-          Loading Agreement from blockchain...
-        </p>
+        <div className="notice detail-read-state" role="status">
+          <strong>Loading Agreement from blockchain...</strong>
+          <p>Reading the latest agreement and milestone data.</p>
+        </div>
       )}
 
       {!loading && error && (
-        <p className="notice notice-error" role="alert">
-          Blockchain error: {error}
-        </p>
+        <div className="notice notice-error detail-read-state" role="alert">
+          <strong>Blockchain error: {error}</strong>
+        </div>
       )}
 
       {!loading && !error && !agreement && (
-        <p className="notice notice-neutral">Agreement not found.</p>
+        <p className="notice notice-neutral detail-read-state" role="status">Agreement not found.</p>
       )}
 
       {agreement && (
         <>
-          <h2>{agreement.title}</h2>
-
-          <p><strong>Status:</strong> {agreement.status}</p>
-
-          <div style={{ overflowWrap: 'anywhere' }}>
-            <p><strong>Client:</strong> {agreement.client}</p>
-            <p><strong>Freelancer:</strong> {agreement.freelancer}</p>
-            <p><strong>Arbiter:</strong> {agreement.arbiter}</p>
-          </div>
-
-          <h3>Payment Information</h3>
-
-          <p>
-            <strong>Total Deposited:</strong>{' '}
-            {agreement.totalDepositedEth} ETH
-          </p>
-
-          <p>
-            <strong>Total Released:</strong>{' '}
-            {agreement.totalReleasedEth} ETH
-          </p>
-
-          <p>
-            <strong>Total Refunded:</strong>{' '}
-            {agreement.totalRefundedEth} ETH
-          </p>
-
-          <div style={{ margin: '24px 0' }}>
-            <p>
-              <strong>Connected Wallet Role:</strong> {role}
-            </p>
-
-            <p className="field-hint">
-              {!connectedAccount
-                ? 'Connect MetaMask to identify your role.'
-                : connectedChainId !== ESCROW_CHAIN_ID
-                  ? 'Switch MetaMask to Hardhat Local (31337).'
-                  : role === 'VISITOR'
-                    ? 'Connected wallet is not a participant in this agreement.'
-                    : 'Role detected from the connected wallet address and on-chain agreement.'}
-            </p>
-          </div>
-
-          {role === 'CLIENT' &&
-            agreement.status === 'ACTIVE' &&
-            agreement.totalReleasedEth === '0' &&
-            agreement.totalRefundedEth === '0' &&
-            agreement.milestones.length > 0 &&
-            agreement.milestones.every(
-              (milestone) => milestone.status === 'PENDING'
-            ) && (
-              <AgreementCancellation
-                agreementId={agreement.id}
-                totalDepositedEth={String(agreement.totalDepositedEth)}
-                onNotify={(type, message) => {
-                  setToast({ type, message })
-                }}
-              />
-            )}
-
-          <h3>Milestones ({agreement.milestones.length})</h3>
-
-          {isCancelled && (
-            <p className="notice notice-warning">
-              This agreement was cancelled. Its escrow was refunded to the client,
-              and milestone actions are no longer available.
-            </p>
-          )}
-
-          {agreement.milestones.map((milestone) => (
-            <article
-              key={milestone.id}
-              className="card milestone-card"
-            >
-              <h4>
-                Milestone {milestone.id + 1}: {milestone.title}
-              </h4>
-
-              <p>
-                <strong>Payment:</strong>{' '}
-                {milestone.amountEth} ETH
+          <header className="detail-hero" aria-label="Agreement summary">
+            <div>
+              <p className="detail-meta">Agreement #{agreement.id}</p>
+              <h2>{agreement.title}</h2>
+              <div className="detail-hero-meta">
+                <span className={`status-badge status-${agreement.status.toLowerCase()}`}>{agreement.status}</span>
+                <span>{milestones.length} {milestones.length === 1 ? 'milestone' : 'milestones'}</span>
+              </div>
+            </div>
+            <div className="detail-wallet-role">
+              <p><strong>Connected Wallet Role:</strong> <span className="detail-role-value">{role}</span></p>
+              <p className="field-hint">
+                {!connectedAccount
+                  ? 'Connect MetaMask to identify your role.'
+                  : connectedChainId !== ESCROW_CHAIN_ID
+                    ? 'Switch MetaMask to Hardhat Local (31337).'
+                    : role === 'VISITOR'
+                      ? 'Connected wallet is not a participant in this agreement.'
+                      : 'Verified against this on-chain agreement.'}
               </p>
+            </div>
+          </header>
 
-              <p>
-                <strong>Status:</strong>{' '}
-                {isCancelled ? 'Closed by agreement cancellation' : milestone.status}
-              </p>
+          <AgreementPaymentOverview agreement={agreement} />
 
+          <div className="detail-main-grid">
+            <section className="detail-work" aria-labelledby="detail-milestones-title">
+              <header className="detail-section-header">
+                <h3 id="detail-milestones-title">Milestones</h3>
+                {!isCancelled && milestones.length > 0 && (
+                  <div className="detail-progress">
+                    <span>{settled} of {milestones.length} settled</span>
+                    <progress value={settled} max={milestones.length} aria-label="Agreement milestones settled" />
+                  </div>
+                )}
+              </header>
 
-              <MilestoneEvidence evidenceCID={milestone.evidenceCID} />
-
-
-              {milestone.disputeReason && (
-                <p>
-                  <strong>Dispute Reason:</strong>{' '}
-                  {milestone.disputeReason}
+              {isCancelled && (
+                <p className="notice notice-warning">
+                  This agreement was cancelled. Its escrow was refunded to the client,
+                  and milestone actions are no longer available.
                 </p>
               )}
 
-              {isCancelled ? null : role === 'FREELANCER' &&
-              (milestone.status === 'PENDING' ||
-                milestone.status === 'SUBMITTED') ? (
-                <>
-                  <EvidenceSubmission
+              {role === 'CLIENT' &&
+                agreement.status === 'ACTIVE' &&
+                agreement.totalReleasedEth === '0' &&
+                agreement.totalRefundedEth === '0' &&
+                agreement.milestones.length > 0 &&
+                agreement.milestones.every(
+                  (milestone) => milestone.status === 'PENDING'
+                ) && (
+                  <AgreementCancellation
                     agreementId={agreement.id}
-                    milestoneId={milestone.id}
+                    totalDepositedEth={String(agreement.totalDepositedEth)}
+                    onNotify={(type, message) => {
+                      setToast({ type, message })
+                    }}
                   />
+                )}
 
-                  {milestone.status === 'SUBMITTED' && (
-                    <DisputeSubmission
+              {milestones.map((milestone) => (
+                <AgreementMilestoneCard key={milestone.id} milestone={milestone} isCancelled={isCancelled}>
+                  {isCancelled ? null : role === 'FREELANCER' &&
+                  (milestone.status === 'PENDING' ||
+                    milestone.status === 'SUBMITTED') ? (
+                    <>
+                      <EvidenceSubmission
+                        agreementId={agreement.id}
+                        milestoneId={milestone.id}
+                      />
+
+                      {milestone.status === 'SUBMITTED' && (
+                        <DisputeSubmission
+                          agreementId={agreement.id}
+                          milestoneId={milestone.id}
+                          onNotify={(type, message) => {
+                            setToast({ type, message })
+                          }}
+                        />
+                      )}
+                    </>
+                  ) : role === 'CLIENT' &&
+                    milestone.status === 'SUBMITTED' ? (
+                    <>
+                      <MilestoneApproval
+                        agreementId={agreement.id}
+                        milestoneId={milestone.id}
+                        onNotify={(type, message) => {
+                          setToast({ type, message })
+                        }}
+                      />
+
+                      <DisputeSubmission
+                        agreementId={agreement.id}
+                        milestoneId={milestone.id}
+                        onNotify={(type, message) => {
+                          setToast({ type, message })
+                        }}
+                      />
+                    </>
+
+                  ) : role === 'ARBITER' &&
+                    milestone.status === 'DISPUTED' ? (
+                    <DisputeResolution
                       agreementId={agreement.id}
                       milestoneId={milestone.id}
                       onNotify={(type, message) => {
                         setToast({ type, message })
                       }}
                     />
+                  ) : milestone.status === 'PAID' || milestone.status === 'REFUNDED' ? null : (
+                    <MilestoneActions
+                      milestone={milestone}
+                      role={role}
+                    />
                   )}
-                </>
-              ) : role === 'CLIENT' &&
-                milestone.status === 'SUBMITTED' ? (
-                <>
-                  <MilestoneApproval
-                    agreementId={agreement.id}
-                    milestoneId={milestone.id}
-                    onNotify={(type, message) => {
-                      setToast({ type, message })
-                    }}
-                  />
+                </AgreementMilestoneCard>
+              ))}
 
-                  <DisputeSubmission
-                    agreementId={agreement.id}
-                    milestoneId={milestone.id}
-                    onNotify={(type, message) => {
-                      setToast({ type, message })
-                    }}
-                  />
-                </>
-
-              ) : role === 'ARBITER' &&
-                milestone.status === 'DISPUTED' ? (
-                <DisputeResolution
-                  agreementId={agreement.id}
-                  milestoneId={milestone.id}
-                  onNotify={(type, message) => {
-                    setToast({ type, message })
-                  }}
-                />
-              ) : (
-                <MilestoneActions
-                  milestone={milestone}
-                  role={role}
-                />
+              {milestones.length === 0 && (
+                <p className="notice notice-neutral">No milestones found.</p>
               )}
+            </section>
 
+            <aside className="panel detail-participants" aria-labelledby="detail-participants-title">
+              <h3 id="detail-participants-title">Participants</h3>
+              <dl>
+                {([
+                  { label: 'Client', participant: 'CLIENT', address: agreement.client },
+                  { label: 'Freelancer', participant: 'FREELANCER', address: agreement.freelancer },
+                  { label: 'Arbiter', participant: 'ARBITER', address: agreement.arbiter },
+                ] as const).map(({ label, participant, address }) => (
+                  <div className="detail-participant" key={participant}>
+                    <dt>{label} {role === participant && <span className="status-badge status-completed">You</span>}</dt>
+                    <dd><CopyValue key={address} value={address} label={`${label} address`} /></dd>
+                  </div>
+                ))}
+              </dl>
+            </aside>
+          </div>
 
-            </article>
-          ))}
-
-          {agreement.milestones.length === 0 && (
-            <p className="notice notice-neutral">No milestones found.</p>
-          )}
-
-          <p className="field-hint">
-            Agreement and milestone data are read from the blockchain.
-            Agreement creation, evidence submission, milestone approval,
-            dispute submission, dispute resolution, and agreement
-            cancellation are executed on Hardhat Local (31337).
-            All ETH transactions use local test funds only.
-          </p>
+          <AgreementTimeline agreementId={agreement.id} refreshVersion={refreshVersion} />
         </>
-      )}
-
-      {agreement && (
-        <AgreementTimeline
-          agreementId={agreement.id}
-          refreshVersion={refreshVersion}
-        />
       )}
 
       {toast && (

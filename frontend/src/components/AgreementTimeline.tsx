@@ -1,5 +1,7 @@
 
 import { useEffect, useState } from 'react'
+import CopyValue from './CopyValue'
+import DashboardIcon from './DashboardIcon'
 import {
   fetchEscrowTimeline,
   type EscrowTimelineEvent,
@@ -10,16 +12,20 @@ interface AgreementTimelineProps {
   refreshVersion: number
 }
 
-const eventLabels: Record<string, string> = {
-  EscrowCreated: 'Agreement Created',
-  Deposited: 'ETH Deposited',
-  MilestoneSubmitted: 'Evidence Submitted',
-  MilestoneApproved: 'Milestone Approved',
-  PaymentReleased: 'Payment Released',
-  DisputeRaised: 'Dispute Raised',
-  DisputeResolved: 'Dispute Resolved',
-  RefundClaimed: 'ETH Refunded',
-}
+const eventPresentation = new Map<string, {
+  title: string
+  description: string
+  tone: 'default' | 'success' | 'warning'
+}>([
+  ['EscrowCreated', { title: 'Agreement Created', description: 'The escrow agreement was recorded on-chain.', tone: 'default' }],
+  ['Deposited', { title: 'ETH Deposited', description: 'The client funded the agreement escrow.', tone: 'default' }],
+  ['MilestoneSubmitted', { title: 'Evidence Submitted', description: 'The freelancer recorded an evidence reference.', tone: 'default' }],
+  ['MilestoneApproved', { title: 'Milestone Approved', description: 'The milestone approval was recorded on-chain.', tone: 'success' }],
+  ['PaymentReleased', { title: 'Payment Released', description: 'Escrow funds were released to the freelancer.', tone: 'success' }],
+  ['DisputeRaised', { title: 'Dispute Raised', description: 'A participant opened a milestone dispute.', tone: 'warning' }],
+  ['DisputeResolved', { title: 'Dispute Resolved', description: 'The arbiter recorded a settlement decision.', tone: 'success' }],
+  ['RefundClaimed', { title: 'ETH Refunded', description: 'Escrow funds were returned to the client.', tone: 'warning' }],
+])
 
 function AgreementTimeline({
   agreementId,
@@ -66,22 +72,19 @@ function AgreementTimeline({
   }, [agreementId, refreshKey, refreshVersion])
 
   return (
-    <section className="panel agreement-timeline">
-      <h3>Agreement Activity</h3>
+    <section className="panel detail-timeline" aria-labelledby="agreement-activity-title">
+      <header className="detail-timeline-header">
+        <div>
+          <h3 id="agreement-activity-title">Agreement Activity</h3>
+          <p className="field-hint">On-chain event history from Hardhat Local.</p>
+        </div>
+        <button type="button" className="button button-outline" disabled={loading}
+          onClick={() => setRefreshKey((value) => value + 1)}>
+          <DashboardIcon name="refresh" />Refresh Timeline
+        </button>
+      </header>
 
-      <p className="field-hint">
-        On-chain event history from Hardhat Local.
-      </p>
-
-      <button
-        type="button"
-        disabled={loading}
-        onClick={() => setRefreshKey((value) => value + 1)}
-      >
-        Refresh Timeline
-      </button>
-
-      {loading && <p>Loading blockchain events...</p>}
+      {loading && <p className="notice" role="status">Loading blockchain events...</p>}
 
       {error && (
         <p className="notice notice-error" role="alert">
@@ -90,54 +93,29 @@ function AgreementTimeline({
       )}
 
       {!loading && !error && events.length === 0 && (
-        <p>No blockchain events found for this agreement.</p>
+        <p className="notice notice-neutral" role="status">No blockchain events found for this agreement.</p>
       )}
 
       {!loading && !error && events.length > 0 && (
-        <ol style={{ paddingLeft: 24 }}>
-          {events.map((event) => (
-            <li
-              key={`${event.transactionHash}-${event.logIndex}`}
-              style={{
-                padding: '10px 0',
-                borderBottom: '1px solid #e2e8f0',
-              }}
-            >
-              <strong>
-                {eventLabels[event.eventName] ??
-                  event.eventName}
-              </strong>
-
-              {event.milestoneId !== null && (
-                <p style={{ margin: '4px 0' }}>
-                  Milestone #{event.milestoneId + 1}
-                </p>
-              )}
-
-              <p
-                style={{
-                  fontSize: 12,
-                  color: 'var(--color-text-muted)',
-                  margin: '4px 0',
-                }}
-              >
-                {new Date(
-                  event.timestamp * 1000
-                ).toLocaleString('ko-KR')}
-              </p>
-
-              <p
-                style={{
-                  fontSize: 12,
-                  color: 'var(--color-text-muted)',
-                  margin: '4px 0',
-                  overflowWrap: 'anywhere',
-                }}
-              >
-                Tx: {event.transactionHash}
-              </p>
-            </li>
-          ))}
+        <ol className="detail-event-list" role="list">
+          {events.map((event) => {
+            const presentation = eventPresentation.get(event.eventName)
+            const date = new Date(event.timestamp * 1000)
+            return (
+              <li key={`${event.transactionHash}-${event.logIndex}`} className="detail-event">
+                <span className={`detail-event-dot detail-event-${presentation?.tone ?? 'default'}`} aria-hidden="true" />
+                <div className="detail-event-body">
+                  <h4>{presentation?.title ?? event.eventName}</h4>
+                  <p className="field-hint">{presentation?.description ?? 'An escrow event was recorded on-chain.'}</p>
+                  {event.milestoneId !== null && <p className="detail-meta">Milestone #{event.milestoneId + 1}</p>}
+                </div>
+                <div className="detail-event-meta">
+                  <time dateTime={Number.isNaN(date.getTime()) ? undefined : date.toISOString()}>{date.toLocaleString('ko-KR')}</time>
+                  <CopyValue value={event.transactionHash} label="transaction hash" />
+                </div>
+              </li>
+            )
+          })}
         </ol>
       )}
     </section>

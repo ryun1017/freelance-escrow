@@ -40,6 +40,9 @@ export type OnChainAgreementDetail = {
   client: string
   freelancer: string
   arbiter: string
+  depositedWei: bigint
+  releasedWei: bigint
+  refundedWei: bigint
   totalDepositedEth: string
   totalReleasedEth: string
   totalRefundedEth: string
@@ -102,6 +105,9 @@ export async function fetchAgreementDetail(
     client: agreement.client,
     freelancer: agreement.freelancer,
     arbiter: agreement.arbiter,
+    depositedWei: agreement.totalDeposited,
+    releasedWei: agreement.totalReleased,
+    refundedWei: agreement.totalRefunded,
     totalDepositedEth: formatEther(agreement.totalDeposited),
     totalReleasedEth: formatEther(agreement.totalReleased),
     totalRefundedEth: formatEther(agreement.totalRefunded),

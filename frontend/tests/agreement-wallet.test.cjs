@@ -27,7 +27,7 @@ test('Agreement reads and wallet provider races in Chromium', {
       },
     }],
   })
-  assert.equal(cases.length, 29)
+  assert.equal(cases.length, 32)
   for (const item of cases) {
     await t.test(item.name, () => assert.equal(item.pass, true, item.error))
   }
