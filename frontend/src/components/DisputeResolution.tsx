@@ -1,8 +1,7 @@
 
 import { useState } from 'react'
 import { resolveEscrowDispute } from '../contracts/escrowWrite'
-import type { ToastType } from './Toast'
-import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
+import { getTransactionPhaseMessage, useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 import DashboardIcon from './DashboardIcon'
 
@@ -10,7 +9,6 @@ interface DisputeResolutionProps {
   agreementId: number
   milestoneId: number
   amountEth: string
-  onNotify: (type: ToastType, message: string) => void
 }
 
 type ResolutionChoice = 'PAY' | 'REFUND'
@@ -19,23 +17,29 @@ function DisputeResolution({
   agreementId,
   milestoneId,
   amountEth,
-  onNotify,
 }: DisputeResolutionProps) {
   const [choice, setChoice] =
     useState<ResolutionChoice | null>(null)
 
-  const { busy, isSubmitting, start } = useEscrowTransaction('Resolve dispute', agreementId, milestoneId)
+  const { busy, activePhase, start } = useEscrowTransaction('Resolve dispute', agreementId, milestoneId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
+  const phaseMessage = activePhase ? getTransactionPhaseMessage(activePhase) : ''
 
   async function handleResolve() {
     if (!choice || busy) {
       return
     }
 
-    const result = start((account) => resolveEscrowDispute(agreementId, milestoneId, choice === 'PAY', account))
+    const successMessage = choice === 'PAY'
+      ? 'Dispute resolved! Payment released to Freelancer.'
+      : 'Dispute resolved! Payment refunded to Client.'
+    const result = start(
+      (account) => resolveEscrowDispute(agreementId, milestoneId, choice === 'PAY', account),
+      successMessage,
+    )
     if (!result) return
-    setMessage('Preparing resolution. Confirm in MetaMask.')
+    setMessage('')
     setTransactionHash('')
 
     try {
@@ -44,15 +48,7 @@ function DisputeResolution({
 
       setTransactionHash(hash)
 
-      const successMessage =
-        choice === 'PAY'
-          ? 'Dispute resolved! Payment released to Freelancer.'
-          : 'Dispute resolved! Payment refunded to Client.'
-
       setMessage(successMessage)
-
-      onNotify('success', successMessage)
-
       setChoice(null)
     } catch (err) {
       console.error('Dispute resolution failed:', err)
@@ -61,7 +57,6 @@ function DisputeResolution({
 
       setMessage(`Resolution failed: ${friendlyMessage}`)
 
-      onNotify('error', friendlyMessage)
     }
   }
 
@@ -149,7 +144,7 @@ function DisputeResolution({
                 void handleResolve()
               }}
             >
-              {isSubmitting ? 'Processing Resolution...' : 'Confirm Resolution On-Chain'}
+              {activePhase ? 'Processing Resolution...' : 'Confirm Resolution On-Chain'}
             </button>
             <button
               type="button"
@@ -166,7 +161,9 @@ function DisputeResolution({
         </section>
       )}
 
-      {message && <p role="status" className="action-status">{message}</p>}
+      {phaseMessage
+        ? <p role="status" className="action-status">{phaseMessage}</p>
+        : message && <p role="status" className="action-status">{message}</p>}
       {transactionHash && (
         <p className="action-transaction-hash">
           <strong>Transaction Hash:</strong> <code>{transactionHash}</code>

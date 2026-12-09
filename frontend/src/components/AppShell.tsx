@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import '../App.css'
 import { ESCROW_CHAIN_ID } from '../contracts/escrowConfig'
+import type { WalletStatus } from '../hooks/useWallet'
 
 export type AppPage = 'dashboard' | 'create' | 'detail'
 type NavigationPage = Exclude<AppPage, 'detail'>
@@ -8,8 +9,10 @@ type NavigationPage = Exclude<AppPage, 'detail'>
 interface WalletPresentation {
   account: string | null
   chainId: number | null
+  status: WalletStatus
   networkName: string
   isCorrectNetwork: boolean
+  writeDisabledMessage: string | null
   loading: boolean
   onConnect: () => void
 }
@@ -67,9 +70,15 @@ function AppShell({ page, agreementId, wallet, onNavigate, feedback, children }:
   const title = page === 'create' ? 'Create Agreement'
     : page === 'detail' ? `Agreement #${agreementId}`
       : 'Dashboard'
-  const walletStatus = !wallet.account ? 'Wallet disconnected'
-    : wallet.isCorrectNetwork ? 'Wallet connected'
-      : 'Wallet on wrong network'
+  const walletStatus = wallet.status === 'checking' ? 'Verifying wallet'
+    : wallet.status === 'disconnected' ? 'Wallet disconnected'
+      : wallet.status === 'unverified' ? 'Wallet unverified'
+        : wallet.status === 'unknown-network' ? 'Network unverified'
+          : wallet.isCorrectNetwork ? 'Wallet connected'
+            : 'Wrong network'
+  const walletStatusTone = wallet.status === 'connected'
+    ? wallet.isCorrectNetwork ? 'status-success' : 'status-warning'
+    : wallet.status === 'disconnected' ? '' : 'status-warning'
 
   function navigate(nextPage: NavigationPage) {
     onNavigate(nextPage)
@@ -122,7 +131,7 @@ function AppShell({ page, agreementId, wallet, onNavigate, feedback, children }:
             className="sidebar-link"
             aria-current={page === 'create' ? 'page' : undefined}
             disabled={!wallet.isCorrectNetwork}
-            title={!wallet.isCorrectNetwork ? `Connect MetaMask to Hardhat Local (${ESCROW_CHAIN_ID}).` : undefined}
+            title={!wallet.isCorrectNetwork ? wallet.writeDisabledMessage ?? undefined : undefined}
             onClick={() => navigate('create')}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -147,7 +156,7 @@ function AppShell({ page, agreementId, wallet, onNavigate, feedback, children }:
           <h1>{title}</h1>
           <div className="wallet-summary" role="group" aria-label="Wallet Information">
             <div className="wallet-network">
-              <span className={`status-badge ${wallet.isCorrectNetwork ? 'status-success' : wallet.account ? 'status-warning' : ''}`}>
+              <span className={`status-badge ${walletStatusTone}`}>
                 {walletStatus}
               </span>
               {wallet.account && (
@@ -156,7 +165,8 @@ function AppShell({ page, agreementId, wallet, onNavigate, feedback, children }:
                 </span>
               )}
             </div>
-            {wallet.account && <WalletAddress key={wallet.account} account={wallet.account} />}
+            {wallet.account && wallet.status !== 'checking' && wallet.status !== 'unverified' &&
+              <WalletAddress key={wallet.account} account={wallet.account} />}
             <button
               type="button"
               className={`button ${wallet.account ? 'button-outline' : 'button-primary'}`}

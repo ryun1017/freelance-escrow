@@ -35,10 +35,53 @@
   border-left-color: var(--color-info);
 }
 
+.global-transaction-toast-host {
+  position: fixed;
+  top: var(--space-6);
+  right: var(--space-6);
+  z-index: 9999;
+  display: grid;
+  gap: var(--space-2);
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - var(--space-6) - var(--space-6));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: none;
+}
+
+.global-transaction-toast-host > * { pointer-events: auto; }
+
+.escrow-toast-global {
+  position: static;
+  inset: auto;
+  width: 100%;
+}
+
 .escrow-toast-content {
   flex: 1;
   min-width: 0;
 }
+
+.escrow-toast-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.escrow-toast-icon {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.escrow-toast-icon-success { color: var(--color-success); }
+.escrow-toast-icon-error { color: var(--color-danger); }
+.escrow-toast-icon-info { color: var(--color-info); }
 
 .escrow-toast-content strong {
   font-size: var(--text-sm);
@@ -53,6 +96,29 @@
   overflow-wrap: anywhere;
 }
 
+.escrow-toast-transaction {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.escrow-toast-transaction p { margin: 0; overflow-wrap: anywhere; }
+.escrow-toast-transaction-operation { color: var(--color-text); font-weight: var(--weight-semibold); }
+
+.escrow-toast-copy-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.escrow-toast-copy-value > span { font-weight: var(--weight-semibold); }
+.escrow-toast .detail-copy { max-width: 100%; }
+.escrow-toast .detail-copy-line code { overflow-wrap: anywhere; }
+
 .escrow-toast-close {
   font-size: 20px;
   min-width: 32px;
@@ -64,5 +130,11 @@
   .escrow-toast {
     top: 12px;
     right: 16px;
+  }
+
+  .global-transaction-toast-host {
+    top: 12px;
+    right: 16px;
+    max-height: calc(100vh - 24px);
   }
 }

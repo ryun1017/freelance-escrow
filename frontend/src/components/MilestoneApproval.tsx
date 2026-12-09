@@ -1,8 +1,7 @@
 
 import { useState } from 'react'
 import { approveEscrowMilestone } from '../contracts/escrowWrite'
-import type { ToastType } from './Toast'
-import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
+import { getTransactionPhaseMessage, useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 import DashboardIcon from './DashboardIcon'
 
@@ -10,25 +9,28 @@ interface MilestoneApprovalProps {
   agreementId: number
   milestoneId: number
   amountEth: string
-  onNotify: (type: ToastType, message: string) => void
 }
 
 function MilestoneApproval({
   agreementId,
   milestoneId,
   amountEth,
-  onNotify,
 }: MilestoneApprovalProps) {
-  const { busy, isSubmitting: isApproving, start } = useEscrowTransaction('Approve milestone', agreementId, milestoneId)
+  const { busy, activePhase, start } = useEscrowTransaction('Approve milestone', agreementId, milestoneId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
+  const phaseMessage = activePhase ? getTransactionPhaseMessage(activePhase) : ''
 
   async function handleApprove() {
     if (busy) return
 
-    const result = start((account) => approveEscrowMilestone(agreementId, milestoneId, account))
+    const successMessage = 'Milestone approved and payment confirmed!'
+    const result = start(
+      (account) => approveEscrowMilestone(agreementId, milestoneId, account),
+      successMessage,
+    )
     if (!result) return
-    setMessage('Preparing approval. Confirm in MetaMask.')
+    setMessage('')
     setTransactionHash('')
 
     try {
@@ -36,15 +38,7 @@ function MilestoneApproval({
       if (!hash) return
 
       setTransactionHash(hash)
-      setMessage(
-        'Milestone approved and payment confirmed!'
-      )
-
-      onNotify(
-        'success',
-        'Milestone approved and payment confirmed!'
-      )
-
+      setMessage(successMessage)
     } catch (err) {
       console.error('Milestone approval failed:', err)
 
@@ -52,7 +46,6 @@ function MilestoneApproval({
 
       setMessage(`Approval failed: ${friendlyMessage}`)
 
-      onNotify('error', friendlyMessage)
     }
   }
 
@@ -84,10 +77,12 @@ function MilestoneApproval({
         onClick={handleApprove}
         disabled={busy}
       >
-        {isApproving ? 'Processing Payment...' : 'Approve & Pay On-Chain'}
+        {activePhase ? 'Processing Payment...' : 'Approve & Pay On-Chain'}
       </button>
 
-      {message && <p className="action-status" role="status">{message}</p>}
+      {phaseMessage
+        ? <p className="action-status" role="status">{phaseMessage}</p>
+        : message && <p className="action-status" role="status">{message}</p>}
       {transactionHash && (
         <p className="action-transaction-hash">
           <strong>Transaction Hash:</strong> <code>{transactionHash}</code>

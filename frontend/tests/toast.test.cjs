@@ -7,7 +7,7 @@ test('Toast effects in a real headless browser with a controlled clock', {
   timeout: 60000,
 }, async (t) => {
   const cases = await runBrowserFixture('toast-timers.jsx')
-  assert.equal(cases.length, 11)
+  assert.equal(cases.length, 12)
   for (const item of cases) {
     await t.test(item.name, () => assert.equal(item.pass, true, item.error))
   }

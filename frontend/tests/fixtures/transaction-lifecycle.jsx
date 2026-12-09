@@ -39,6 +39,22 @@ const operations = [
   ['resolve', arbiter, 3, 'Confirm Resolution On-Chain', 'resolveDispute'],
   ['cancel', client, 0, 'Confirm Cancellation On-Chain', 'cancelAndRefund'],
 ]
+const operationNames = {
+  create: 'Create agreement',
+  evidence: 'Submit evidence',
+  approve: 'Approve milestone',
+  raise: 'Raise dispute',
+  resolve: 'Resolve dispute',
+  cancel: 'Cancel and refund',
+}
+const successMessages = {
+  create: 'Agreement created successfully on Hardhat Local! Transaction confirmed.',
+  evidence: 'Evidence submitted successfully! Transaction confirmed.',
+  approve: 'Milestone approved and payment confirmed!',
+  raise: 'Dispute raised successfully! Transaction confirmed.',
+  resolve: 'Dispute resolved! Payment released to Freelancer.',
+  cancel: 'Agreement cancelled successfully! Escrow refunded to Client.',
+}
 
 async function runScenario({ name, run, viewportWidth }) {
   let frame
@@ -218,8 +234,11 @@ async function runScenario({ name, run, viewportWidth }) {
     await run({
       container, state, sends, simulations, receipts, details, timelines, update, mount, start, click, button, input, text,
       broadcast, mined, emit, replacement, sentIdentity, blockHash, dashboardReads: () => dashboardReads,
-      toast: (type) => container.querySelector(`.escrow-toast-${type}`)?.textContent,
+      toast: (type) => container.querySelector(`.global-transaction-toast-host .escrow-toast-${type}`)?.textContent,
+      transactionToastCount: (type) =>
+        container.querySelectorAll(`.global-transaction-toast-host .escrow-toast-${type}`).length,
       pending: () => container.querySelector('[aria-label="Pending escrow transaction"]')?.textContent,
+      pendingHash: () => container.querySelector('.transaction-banner-hash .detail-copy-line code')?.title,
     })
     return { name, pass: true }
   } catch (error) {
@@ -244,12 +263,41 @@ for (const operation of operations) {
     })
     check(f.sends.length === 1 && f.simulations.length === 1, 'Expected exactly one simulation and send')
     check(f.simulations[0].functionName === functionName && f.sends[0].transaction.from === account, 'Wrong operation or account')
-    check(f.pending().includes('MetaMask') && f.receipts.length === 0, 'The wallet prompt did not hold the lock')
+    const formStatus = f.container.querySelector('.create-action-message, .action-status')
+    check(f.pending().includes('Preparing / signing') &&
+      f.pending().includes('Your wallet may ask you to approve it.') &&
+      f.container.querySelector('.transaction-banner-wallet .detail-copy-line code')?.title === account &&
+      formStatus?.textContent.includes('Preparing transaction') &&
+      f.receipts.length === 0,
+    'The form did not reflect the coordinator preparation/signing phase')
     const dashboardBefore = f.dashboardReads()
     await f.broadcast()
-    check(f.pending().includes(hash) && f.receipts.length === 1, 'The broadcast hash was not retained')
-    await f.mined()
-    check(!f.pending() && f.toast('success'), 'Confirmation did not release the lock and notify the form')
+    check(f.pending().includes('Confirming ·') &&
+      f.pending().includes('Transaction submitted. Waiting for on-chain confirmation.') &&
+      f.pendingHash() === hash &&
+      formStatus?.textContent.includes('Transaction submitted') &&
+      f.receipts.length === 1,
+    'The form or banner did not follow the confirming phase and original hash')
+    await f.update(() => f.receipts.at(-1).reject(new Error('Receipt timeout')))
+    check(f.pending().includes('Receipt unverified') &&
+      f.pending().includes('final outcome is not yet verified') &&
+      formStatus?.textContent.includes('final outcome is not yet verified') &&
+      f.transactionToastCount('success') === 0 && f.transactionToastCount('error') === 0 &&
+      f.button('Check Receipt Again'),
+    'The form or banner did not follow the unverified receipt phase')
+    f.state.receiptRpc = {
+      async getTransactionReceipt({ hash: requested }) {
+        return { transactionHash: requested, status: 'success', blockNumber: 20n, blockHash: f.blockHash }
+      },
+    }
+    await f.click('Check Receipt Again')
+    check(!f.pending() && f.toast('success') && f.sends.length === 1,
+      'Verified receipt recovery did not settle without resending the operation')
+    check(f.transactionToastCount('success') === 1 &&
+      f.toast('success').includes(operationNames[name]) &&
+      f.toast('success').includes(successMessages[name]) &&
+      f.toast('success').includes('Original network: Hardhat Local (31337)'),
+    'Terminal outcome was not delivered once with its original transaction context')
     check(f.dashboardReads() === dashboardBefore + 1, 'Confirmation did not invalidate Dashboard')
   })
 }
@@ -492,6 +540,9 @@ scenario('navigation remounts a locked form; confirmation refreshes data without
   await f.click('Approve & Pay On-Chain')
   await f.broadcast()
   await f.click('Back to Dashboard')
+  check(f.pending().includes('Approve milestone') &&
+    f.pending().includes('Agreement #1') && f.pending().includes('Milestone #1'),
+  'Global transaction context disappeared or changed during navigation')
   await f.click('View Details')
   check(f.button('Processing Payment...').disabled, 'The remounted form lost the lock')
   await f.click('Back to Dashboard')
@@ -500,11 +551,19 @@ scenario('navigation remounts a locked form; confirmation refreshes data without
   const otherReads = f.details.filter((id) => id === 2).length
   f.state.released = 10n ** 18n
   await f.mined()
-  check(!f.toast('success') && f.details.filter((id) => id === 2).length === otherReads, 'Old form notified or refreshed the wrong detail')
+  check(f.toast('success')?.includes('Approve milestone') &&
+    f.toast('success').includes('Agreement #1') &&
+    f.transactionToastCount('success') === 1 &&
+    f.details.filter((id) => id === 2).length === otherReads,
+  'Old form outcome was lost or refreshed the wrong detail')
+  await f.update(() => f.container.querySelector('.global-transaction-toast-host [aria-label="Close notification"]').click())
+  check(!f.toast('success'), 'Manual dismissal did not remove the transaction notification')
   await f.click('Back to Dashboard')
   check(f.container.querySelector('.escrow-balance-track').getAttribute('aria-label').includes('Released 1 ETH'), 'Balance Bar did not refresh')
   await f.click('View Details')
-  check(f.details.at(-1) === 1 && f.timelines.at(-1) === 1 && !f.button('Approve & Pay On-Chain').disabled, 'Return did not read the correct Agreement or clear pending')
+  check(f.details.at(-1) === 1 && f.timelines.at(-1) === 1 &&
+    !f.button('Approve & Pay On-Chain').disabled && !f.toast('success'),
+  'Return replayed a dismissed notification or failed to read the correct Agreement')
 })
 
 scenario('account, network and disconnect/reconnect changes cannot resurrect or duplicate a pending write', async (f) => {
@@ -512,16 +571,26 @@ scenario('account, network and disconnect/reconnect changes cannot resurrect or 
   await f.click('Submit Evidence On-Chain')
   await f.broadcast()
   await f.emit('accountsChanged', [client])
-  check(f.pending().includes(hash) && f.button('Cancel Agreement').disabled, 'Account switch lost the lock')
+  check(f.pendingHash() === hash && f.pending().includes('Submit evidence') &&
+    f.pending().includes('Agreement #1') && f.pending().includes('Milestone #1') &&
+    f.pending().includes('Original network: Hardhat Local (31337)') &&
+    f.container.querySelector('.transaction-banner-wallet .detail-copy-line code')?.title === freelancer &&
+    f.button('Cancel Agreement').disabled, 'Account switch lost the lock or changed transaction metadata')
   await f.emit('chainChanged', '0x1')
-  check(f.text().includes('Agreement transactions are disabled') && f.pending().includes(hash), 'Wrong network lost the lock or enabled writes')
+  check(f.text().includes('Connected wallet is on the wrong network') && f.pendingHash() === hash,
+    'Wrong network lost the lock or changed transaction metadata')
   await f.emit('disconnect', { code: 4900 })
-  check(f.pending().includes(hash), 'Disconnect cleared pending')
+  check(f.pendingHash() === hash && f.pending().includes('Submit evidence'),
+    'Disconnect cleared pending or changed the original operation')
   f.state.chain = local
   await f.emit('connect', { chainId: local })
   check(f.button('Cancel Agreement').disabled, 'Reconnect allowed a duplicate write')
   await f.mined()
-  check(f.sends.length === 1 && !f.toast('success') && !f.pending(), 'Old context received transaction feedback or resent')
+  check(f.sends.length === 1 && f.toast('success')?.includes('Submit evidence') &&
+    f.toast('success').includes('Transaction wallet') &&
+    f.container.querySelector('.global-transaction-toast-host .escrow-toast-copy-value .detail-copy-line code')?.title === freelancer &&
+    f.toast('success').includes('Original network: Hardhat Local (31337)') && !f.pending(),
+  'Original wallet-context outcome was lost or the transaction was resent')
 })
 
 scenario('MetaMask rejection shows a scoped error and frees the write lock', async (f) => {
@@ -533,12 +602,42 @@ scenario('MetaMask rejection shows a scoped error and frees the write lock', asy
   check(f.sends.length === 2, 'A new explicit write did not work after rejection')
 })
 
+scenario('consecutive transaction outcomes keep independent notifications and dismissals', async (f) => {
+  await f.start(operations[2])
+  await f.click('Approve & Pay On-Chain')
+  await f.update(() => f.sends[0].reject(Object.assign(new Error('User rejected'), { code: 4001 })))
+  check(f.transactionToastCount('error') === 1 &&
+    f.toast('error').includes('cancelled in MetaMask'),
+  'First rejected operation did not retain its terminal notification')
+
+  await f.click('Approve & Pay On-Chain')
+  await f.update(() => f.sends[1].reject(new Error('Connection refused')))
+  check(f.transactionToastCount('error') === 2 &&
+    f.toast('error').includes('cancelled in MetaMask'),
+  'Second outcome replaced the first persistent error notification')
+
+  const closeButtons = () => [...f.container.querySelectorAll(
+    '.global-transaction-toast-host .escrow-toast-error [aria-label="Close notification"]',
+  )]
+  await f.update(() => closeButtons()[0].click())
+  check(f.transactionToastCount('error') === 1 &&
+    f.toast('error').includes('local blockchain'),
+  'Dismissing one outcome removed or changed another notification')
+  await f.update(() => closeButtons()[0].click())
+  check(f.transactionToastCount('error') === 0, 'The remaining outcome could not be dismissed')
+})
+
 scenario('receipt timeout shows uncertainty; manual retry checks the same hash and accepts a verified Speed Up', async (f) => {
   await f.start(operations[2])
   await f.click('Approve & Pay On-Chain')
   await f.broadcast()
   await f.update(() => f.receipts[0].reject(new Error('Receipt timeout')))
-  check(f.pending().includes('Receipt unavailable') && !f.toast('error') && !f.toast('success'), 'Timeout was reported as a terminal result')
+  check(f.pending().includes('Receipt unverified') &&
+    f.pending().includes('final outcome is not yet verified') &&
+    f.container.querySelector('.transaction-banner-unverified') &&
+    f.button('Check Receipt Again') &&
+    !f.toast('error') && !f.toast('success'),
+  'Timeout was reported as a terminal result')
   const receiptHashes = []
   f.state.canonicalTransactions = [{ ...f.sentIdentity(), hash: finalHash, gasPrice: 9n }]
   f.state.receiptRpc = {
@@ -550,7 +649,10 @@ scenario('receipt timeout shows uncertainty; manual retry checks the same hash a
   }
   await f.click('Check Receipt Again')
   check(f.sends.length === 1 && f.receipts.length === 1 && receiptHashes.join() === [hash, finalHash].join(), 'Retry resent or did not check the original and replacement hashes')
-  check(f.toast('success') && f.text().includes(finalHash) && !f.pending(), 'Speed Up did not report the mined hash')
+  check(f.toast('success') && f.text().includes(finalHash) && !f.pending() &&
+    f.transactionToastCount('success') === 1 &&
+    f.container.querySelector('.global-transaction-toast-host .escrow-toast-copy-value:last-child .detail-copy-line code')?.title === finalHash,
+  'Speed Up did not deliver exactly one success notification with the mined hash')
 })
 
 scenario('R10: recovered replacement refreshes the initiating Agreement and shows the mined hash', async (f) => {
@@ -580,7 +682,7 @@ scenario('R10: recovered replacement refreshes the initiating Agreement and show
     await initial.client.getBlock({ blockNumber: 20n, includeTransactions: true })
     initial.reject(new Error('RPC failed before onReplaced'))
   })
-  check(f.pending().includes('Receipt unavailable'), 'Missing unresolved transaction state')
+  check(f.pending().includes('Receipt unverified'), 'Missing unresolved transaction state')
   await f.click('Check Receipt Again')
   check(f.sends.length === 1 && f.receipts.length === 1 && calls.join() === '20,20', 'Recovery resent or relied on a new polling attempt')
   check(!f.pending() && f.toast('success') && f.text().includes(finalHash), 'Recovery did not settle in the initiating form')
@@ -601,7 +703,8 @@ scenario('R10b: an inconsistent canonical receipt keeps the form locked and sile
     initial.options.onReplaced({ reason: 'repriced', replacedTransaction: original, transaction: mined, transactionReceipt: wrongReceipt })
     initial.resolve(wrongReceipt)
   })
-  check(f.pending().includes('Receipt unavailable') && f.button('Processing Payment...').disabled, 'Receipt disagreement released the lock')
+  check(f.pending().includes('Receipt unverified') && f.button('Processing Payment...').disabled,
+    'Receipt disagreement released the lock')
   check(!f.toast('success') && !f.toast('error') && f.dashboardReads() === before, 'Unverified receipt changed UI outcome')
   f.state.receiptRpc = { getTransactionReceipt: async () => ({ ...wrongReceipt, blockHash: f.blockHash }) }
   await f.click('Check Receipt Again')
@@ -634,7 +737,7 @@ scenario('UI-24: mined different Create Agreement replacement updates the Dashbo
   await f.click('Create On-Chain Agreement')
   check(f.pending() && f.dashboardReads() === before, 'Dashboard refreshed while signing')
   await f.broadcast()
-  check(f.pending().includes(hash) && f.dashboardReads() === before, 'Dashboard refreshed while confirming')
+  check(f.pendingHash() === hash && f.dashboardReads() === before, 'Dashboard refreshed while confirming')
   f.state.createdAgreementId = 4
   await f.replacement('replaced', { input: '0x5678', value: 2n * 10n ** 18n })
   check(!f.pending() && f.toast('error')?.includes('different transaction replaced') && !f.toast('success'),
@@ -935,7 +1038,7 @@ scenario('create: Check Receipt Again clears only the unchanged draft after a ve
   await f.click('Create On-Chain Agreement')
   await f.broadcast()
   await f.update(() => f.receipts[0].reject(new Error('Receipt timeout')))
-  check(f.pending()?.includes('Receipt unavailable') && f.dashboardReads() === before,
+  check(f.pending()?.includes('Receipt unverified') && f.dashboardReads() === before,
     'Unverified Create Agreement receipt cleared the draft or refreshed Dashboard')
 
   const original = f.sentIdentity()
@@ -958,6 +1061,44 @@ scenario('create: Check Receipt Again clears only the unchanged draft after a ve
     f.container.querySelector('#create-project-title').value === '' &&
     f.container.querySelector('#create-milestone-title-1').value === '',
   'Verified recovery did not refresh Dashboard and clear only the submitted draft')
+})
+
+scenario('transaction feedback belongs only to the matching operation and milestone scope', async (f) => {
+  f.state.milestones = [1, 1]
+  await f.start(operations[2])
+  const approvalPanels = [...f.container.querySelectorAll('.approval-action-panel')]
+  check(approvalPanels.length === 2, 'Expected two independently scoped approval forms')
+  await f.click('Approve & Pay On-Chain', 1)
+
+  const phaseMessage = 'Preparing transaction. Your wallet may ask you to approve it.'
+  check(approvalPanels[1].querySelector('.action-status')?.textContent === phaseMessage,
+    'The initiating milestone did not claim its transaction phase')
+  check(!approvalPanels[0].textContent.includes(phaseMessage) &&
+    !f.container.querySelector('.dispute-action-panel').textContent.includes(phaseMessage),
+  'An unrelated milestone or operation claimed the active transaction')
+})
+
+scenario('receipt recovery stays available after disconnect and does not resend', async (f) => {
+  await f.start(operations[2])
+  await f.click('Approve & Pay On-Chain')
+  await f.broadcast()
+  await f.update(() => f.receipts[0].reject(new Error('Receipt timeout')))
+  await f.emit('disconnect', { code: 4900 })
+
+  check(f.pending().includes('Receipt unverified') &&
+    !f.button('Check Receipt Again').disabled &&
+    f.pendingHash() === hash &&
+    f.text().includes('Wallet not connected') &&
+    !f.text().includes('Switch MetaMask to Hardhat Local'),
+  'Disconnect hid or disabled receipt recovery')
+  f.state.receiptRpc = {
+    async getTransactionReceipt() {
+      return { transactionHash: hash, blockNumber: 20n, blockHash: f.blockHash, status: 'success' }
+    },
+  }
+  await f.click('Check Receipt Again')
+  check(f.sends.length === 1 && !f.pending(),
+    'Receipt recovery required a wallet connection or resent the transaction')
 })
 
 for (const [outcome, finish, shouldRemainPending] of [
@@ -989,7 +1130,7 @@ scenario('UI-24: Check Receipt Again refreshes Dashboard only after a different 
   await f.broadcast()
   const wrongBlockHash = '0x' + 'd'.repeat(64)
   await f.replacement('replaced', { input: '0x5678' }, { receiptBlockHash: wrongBlockHash })
-  check(f.pending().includes('Receipt unavailable') && !f.toast('error') && !f.toast('success') && f.dashboardReads() === before,
+  check(f.pending().includes('Receipt unverified') && !f.toast('error') && !f.toast('success') && f.dashboardReads() === before,
     'Invalid initial receipt produced a terminal outcome or refreshed data')
 
   const receiptHashes = []
@@ -1001,7 +1142,7 @@ scenario('UI-24: Check Receipt Again refreshes Dashboard only after a different 
     },
   }
   await f.click('Check Receipt Again')
-  check(f.pending().includes('Receipt unavailable') && f.dashboardReads() === before, 'Invalid retry refreshed the Dashboard')
+  check(f.pending().includes('Receipt unverified') && f.dashboardReads() === before, 'Invalid retry refreshed the Dashboard')
   receiptBlockHash = f.blockHash
   f.state.createdAgreementId = 4
   await f.update(() => {
@@ -1069,7 +1210,9 @@ scenario('account change during simulation prevents sending the old wallet reque
   check(f.pending() && f.sends.length === 0, 'Preflight did not hold pending')
   await f.emit('accountsChanged', [freelancer])
   await f.update(() => f.state.simulation.resolve())
-  check(f.sends.length === 0 && !f.pending() && !f.toast('error'), 'Old simulation sent or notified after an account switch')
+  check(f.sends.length === 0 && !f.pending() &&
+    f.toast('error')?.includes('account has changed'),
+  'Old simulation sent a transaction or lost its global wallet-context failure')
 })
 
 scenario('dashboard: scope uses every full participant address and combines with status without changing totals', async (f) => {
@@ -1131,7 +1274,7 @@ scenario('dashboard: My Agreements rejects stale context and the hero shares the
   check(f.container.querySelectorAll('.agreement-card').length === 2 && !heroCreate().disabled,
     'Verified wallet cannot see its agreements or the create CTA')
   await f.emit('chainChanged', '0x1')
-  check(f.text().includes('Switch MetaMask to Hardhat Local to view your agreements.') &&
+  check(f.text().includes('Connected wallet is on the wrong network. Switch MetaMask to Hardhat Local (31337) to view your agreements.') &&
     !f.container.querySelector('.agreement-card'), 'Wrong-network wallet kept its scoped cards')
   await f.update(() => heroCreate().click())
   check(heroCreate().disabled && f.container.querySelector('h1').textContent === 'Dashboard', 'Wrong network opened the create form')
@@ -1284,11 +1427,13 @@ for (const width of [1440, 1024, 768, 390]) {
 
     await f.click('Approve & Pay On-Chain')
     await f.broadcast()
-    check(get('.transaction-banner code').textContent === hash, 'Pending hash is missing')
+    const transactionHash = get('.transaction-banner-hash code')
+    check(transactionHash.title === hash && transactionHash.textContent !== hash, 'Pending hash was not shortened with its full value retained')
     checkContrast('.transaction-banner p', '.transaction-banner')
-    check(style(get('.transaction-banner')).borderTopWidth === '1px' &&
-      style(get('.transaction-banner')).borderTopColor === 'rgb(30, 64, 175)',
-    'Transaction banner lost its visible semantic border')
+    const bannerStyle = style(get('.transaction-banner'))
+    check(bannerStyle.borderTopWidth === '1px' &&
+      bannerStyle.borderTopColor === 'rgb(30, 64, 175)',
+    `Transaction banner border was ${bannerStyle.borderTopWidth} ${bannerStyle.borderTopColor}`)
     checkFit('Transaction banner')
     await f.mined('reverted')
     checkContrast('.escrow-toast p', '.escrow-toast')

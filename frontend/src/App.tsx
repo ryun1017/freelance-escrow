@@ -2,19 +2,27 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import AppShell, { type AppPage } from './components/AppShell'
 import Dashboard from './components/Dashboard'
+import Toast, { type ToastNotification } from './components/Toast'
 import CreateAgreement, { type CreateAgreementDraft } from './pages/CreateAgreement'
 import AgreementDetail from './pages/AgreementDetail'
 import type { Agreement } from './data/mockAgreements'
 import { fetchDashboardAgreements } from './contracts/escrowAdapter'
 import { ESCROW_CHAIN_ID } from './contracts/escrowConfig'
 import { useWallet } from './hooks/useWallet'
-import { EscrowTransactionsContext, useAppTransactions } from './hooks/useEscrowTransaction'
-import type { TransactionScope } from './contracts/escrowTransactions'
+import {
+  EscrowTransactionsContext,
+  getTransactionPhaseLabel,
+  getTransactionPhaseMessage,
+  useAppTransactions,
+} from './hooks/useEscrowTransaction'
+import CopyValue from './components/CopyValue'
+import type { TerminalTransactionOutcome, TransactionScope } from './contracts/escrowTransactions'
 import {
   shouldClearConfirmedCreateAgreementDraft,
   type CreateAgreementDraftIdentity,
   type WalletContextIdentity,
 } from './utils/createAgreementDraftIdentity'
+import { getTransactionErrorMessage } from './utils/transactionError'
 
 interface StoredCreateAgreementDraft {
   draft: CreateAgreementDraft
@@ -22,21 +30,32 @@ interface StoredCreateAgreementDraft {
 }
 
 function App() {
-  const { account, chainId, loading, error, connectWallet } = useWallet()
-  const currentWalletContext = useRef<WalletContextIdentity>({ account, chainId })
+  const { account, chainId, status: walletStatus, loading, error, connectWallet } = useWallet()
+  const currentWalletContext = useRef<WalletContextIdentity>({
+    account: walletStatus === 'connected' ? account : null,
+    chainId: walletStatus === 'connected' ? chainId : null,
+  })
   useLayoutEffect(() => {
-    currentWalletContext.current = { account, chainId }
-  }, [account, chainId])
-  const isWalletConnected = account !== null
+    currentWalletContext.current = {
+      account: walletStatus === 'connected' ? account : null,
+      chainId: walletStatus === 'connected' ? chainId : null,
+    }
+  }, [account, chainId, walletStatus])
 
   const isCorrectNetwork =
-    isWalletConnected && chainId === ESCROW_CHAIN_ID
+    account !== null && walletStatus === 'connected' && chainId === ESCROW_CHAIN_ID
 
-  const securityWarning = !isWalletConnected
-    ? 'Security Mode: Connect MetaMask to use escrow transactions.'
-    : !isCorrectNetwork
-      ? 'Security Warning: Wrong network detected. Switch MetaMask to Hardhat Local (31337).'
-      : null
+  const securityWarning = walletStatus === 'checking'
+    ? 'Verifying wallet connection and network. Escrow write actions are disabled until verification completes.'
+    : walletStatus === 'disconnected'
+      ? 'Wallet not connected. Connect MetaMask to use escrow transactions.'
+      : walletStatus === 'unknown-network'
+        ? 'Wallet network could not be verified. Reconnect MetaMask and verify Hardhat Local (31337).'
+        : walletStatus === 'unverified'
+          ? 'Wallet status could not be verified. Reconnect MetaMask before using escrow transactions.'
+          : !isCorrectNetwork
+            ? 'Connected wallet is on the wrong network. Switch MetaMask to Hardhat Local (31337) to use escrow transactions.'
+            : null
 
   const [page, setPage] = useState<AppPage>('dashboard')
   const [createDraft, setCreateDraft] = useState<StoredCreateAgreementDraft | null>(null)
@@ -44,6 +63,11 @@ function App() {
   const createDraftRef = useRef<StoredCreateAgreementDraft | null>(null)
   const createDraftRevisionRef = useRef(0)
   const submittedCreateDraft = useRef<CreateAgreementDraftIdentity | null>(null)
+  const [transactionToasts, setTransactionToasts] = useState<{
+    operationId: number
+    notification: ToastNotification
+  }[]>([])
+  const receivedTransactionOutcomes = useRef(new Set<number>())
 
   const updateCreateDraft = useCallback((
     draft: CreateAgreementDraft | null,
@@ -133,7 +157,20 @@ function App() {
       }))
     }
   }, [invalidateDashboard])
-  const transactions = useAppTransactions(notifyChainUpdated, invalidateDashboard)
+  const notifyTerminalOutcome = useCallback((outcome: TerminalTransactionOutcome) => {
+    if (receivedTransactionOutcomes.current.has(outcome.operationId)) return
+    receivedTransactionOutcomes.current.add(outcome.operationId)
+    const notification: ToastNotification = {
+      type: outcome.status === 'success' ? 'success' : 'error',
+      heading: outcome.status === 'success' ? 'Transaction confirmed' : 'Transaction failed',
+      message: outcome.status === 'success'
+        ? outcome.message
+        : getTransactionErrorMessage(outcome.error),
+      transaction: { scope: outcome.scope, hash: outcome.hash },
+    }
+    setTransactionToasts((current) => [...current, { operationId: outcome.operationId, notification }])
+  }, [])
+  const transactions = useAppTransactions(notifyChainUpdated, invalidateDashboard, notifyTerminalOutcome)
   const { pending } = transactions
 
   // Read real agreements from Hardhat
@@ -173,44 +210,84 @@ function App() {
     }
   }, [refreshCount])
 
-  const networkName =
-    chainId === 31337 ? 'Anvil / Hardhat Local'
-      : chainId === 11155111 ? 'Sepolia Testnet'
-        : chainId === 1 ? 'Ethereum Mainnet'
-          : chainId === null ? 'Not connected'
-            : `Unknown Network (${chainId})`
+  const networkName = walletStatus === 'checking' ? 'Verifying network'
+    : walletStatus === 'disconnected' ? 'Not connected'
+      : walletStatus === 'unverified' ? 'Unable to verify network'
+        : walletStatus === 'unknown-network' ? 'Unknown network'
+          : chainId === ESCROW_CHAIN_ID ? 'Anvil / Hardhat Local'
+            : chainId === 11155111 ? 'Sepolia Testnet'
+              : chainId === 1 ? 'Ethereum Mainnet'
+                : `Unknown Network (${chainId})`
 
   return (
     <AppShell
       page={page}
       agreementId={selectedAgreementId}
-      wallet={{ account, chainId, networkName, isCorrectNetwork, loading, onConnect: connectWallet }}
+      wallet={{
+        account,
+        chainId,
+        status: walletStatus,
+        networkName,
+        isCorrectNetwork,
+        writeDisabledMessage: securityWarning,
+        loading,
+        onConnect: connectWallet,
+      }}
       onNavigate={navigate}
       feedback={
         <>
           {securityWarning && <p className="notice notice-warning" role="alert">{securityWarning}</p>}
           {error && <p className="notice notice-error" role="alert">{error}</p>}
           {pending && (
-            <section className="notice transaction-banner" aria-label="Pending escrow transaction">
-              <p role="status">
-                <strong>
-                  {pending.scope.operation}
-                  {pending.scope.agreementId !== undefined && ` · Agreement #${pending.scope.agreementId}`}
-                </strong>
-                {' — '}
-                {pending.phase === 'signing'
-                  ? 'Preparing transaction or awaiting MetaMask confirmation.'
-                  : pending.phase === 'confirming'
-                    ? 'Waiting for an on-chain receipt.'
-                    : 'Receipt unavailable. Check MetaMask activity or retry the receipt check.'}
-              </p>
-              {pending.phase !== 'signing' && <p><code>{pending.hash}</code></p>}
+            <section className={`notice transaction-banner transaction-banner-${pending.phase}`} aria-label="Pending escrow transaction">
+              <header className="transaction-banner-heading">
+                <strong>{getTransactionPhaseLabel(pending.phase)} · {pending.scope.operation}</strong>
+                {(pending.scope.agreementId !== undefined || pending.scope.milestoneId !== undefined) && (
+                  <span>
+                    {pending.scope.agreementId !== undefined && `Agreement #${pending.scope.agreementId}`}
+                    {pending.scope.agreementId !== undefined && pending.scope.milestoneId !== undefined && ' · '}
+                    {pending.scope.milestoneId !== undefined && `Milestone #${pending.scope.milestoneId + 1}`}
+                  </span>
+                )}
+                <span>
+                  Original network: {pending.scope.chainId === ESCROW_CHAIN_ID
+                    ? `Hardhat Local (${pending.scope.chainId})`
+                    : `Chain ${pending.scope.chainId}`}
+                </span>
+              </header>
+              <p role="status">{getTransactionPhaseMessage(pending.phase)}</p>
+              <div className="transaction-banner-wallet">
+                <span>Transaction wallet</span>
+                <CopyValue value={pending.scope.account} label="transaction wallet address" />
+              </div>
+              {pending.phase !== 'signing' && (
+                <div className="transaction-banner-hash">
+                  <span>Transaction hash</span>
+                  <CopyValue value={pending.hash} label="transaction hash" />
+                </div>
+              )}
               {pending.phase === 'unverified' && (
                 <button type="button" className="button button-outline" onClick={transactions.retryReceipt}>
                   Check Receipt Again
                 </button>
               )}
             </section>
+          )}
+          {transactionToasts.length > 0 && (
+            <div className="global-transaction-toast-host" role="region" aria-label="Transaction notifications">
+              {transactionToasts.map(({ operationId, notification }) => (
+                <Toast
+                  key={operationId}
+                  notification={notification}
+                  global
+                  onClose={() => {
+                    setTransactionToasts((current) =>
+                      current.filter((item) => item.operationId !== operationId),
+                    )
+                  }}
+                />
+              ))}
+            </div>
           )}
         </>
       }
@@ -221,9 +298,12 @@ function App() {
           data={agreementsLoading ? { status: 'loading' }
             : agreements ? { status: 'ready', agreements }
               : { status: 'error', message: agreementsError || 'Failed to load blockchain agreements.' }}
-          wallet={account === null ? { status: 'disconnected' }
-            : isCorrectNetwork ? { status: 'ready', address: account }
-              : { status: 'wrong-network' }}
+          wallet={walletStatus === 'checking' ? { status: 'checking' }
+            : walletStatus === 'disconnected' ? { status: 'disconnected' }
+              : walletStatus === 'unknown-network' ? { status: 'unknown-network' }
+                : walletStatus === 'unverified' ? { status: 'unverified' }
+                  : isCorrectNetwork && account !== null ? { status: 'ready', address: account }
+                    : { status: 'wrong-network' }}
           onCreate={() => navigate('create')}
           onRefresh={invalidateDashboard}
           onViewDetails={(agreementId) => {
@@ -246,10 +326,7 @@ function App() {
               onCreateSubmissionStart={registerCreateSubmission}
             />
           ) : (
-            <p className="notice notice-warning" role="alert">
-              Security Mode: Connect MetaMask to Hardhat Local (31337)
-              before creating an agreement.
-            </p>
+            <p className="notice notice-warning" role="alert">{securityWarning}</p>
           )
         )}
         {page === 'detail' && selectedAgreementId !== null && (
@@ -265,8 +342,7 @@ function App() {
           ) : (
             <section className="notice notice-warning" role="alert">
               <p>
-                Security Mode: Agreement transactions are disabled.
-                Switch MetaMask to Hardhat Local (31337).
+                {securityWarning}
               </p>
               <button type="button" className="button button-outline" onClick={() => setPage('dashboard')}>
                 Back to Dashboard

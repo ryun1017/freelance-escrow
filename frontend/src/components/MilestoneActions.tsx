@@ -44,7 +44,7 @@ function MilestoneActions({
   }
 
   if (actions.length === 0) {
-    const guidance = role === 'VISITOR' ? 'Only agreement participants can act on this milestone.'
+    const guidance = role === 'VISITOR' ? 'Only connected, verified agreement participants can act on this milestone.'
       : status === 'PENDING' ? 'Waiting for the freelancer to submit evidence.'
         : status === 'SUBMITTED' ? 'Waiting for the client to review the submitted evidence.'
           : 'Waiting for the arbiter to resolve the dispute.'

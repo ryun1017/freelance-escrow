@@ -11,7 +11,7 @@ export type DashboardData =
   | { status: 'ready'; agreements: Agreement[] }
 
 type DashboardWallet =
-  | { status: 'disconnected' | 'wrong-network' }
+  | { status: 'checking' | 'disconnected' | 'unknown-network' | 'unverified' | 'wrong-network' }
   | { status: 'ready'; address: string }
 
 type Scope = 'all' | 'mine'
@@ -84,9 +84,15 @@ function AgreementDirectory({ agreements, wallet, scope, onScopeChange, status, 
   const visible = status === 'ALL' ? scoped : scoped.filter((item) => item.status === status)
 
   const walletMessage = !mine ? null
-    : wallet.status === 'disconnected' ? 'Connect MetaMask to view your agreements.'
-      : wallet.status === 'wrong-network' ? 'Switch MetaMask to Hardhat Local to view your agreements.'
-        : null
+    : wallet.status === 'checking' ? 'Verifying wallet connection and network before showing My Agreements.'
+      : wallet.status === 'disconnected' ? 'Wallet not connected. Connect MetaMask to view your agreements.'
+        : wallet.status === 'unknown-network'
+          ? 'Wallet network could not be verified. Reconnect MetaMask and verify Hardhat Local (31337).'
+          : wallet.status === 'unverified'
+            ? 'Wallet status could not be verified. Reconnect MetaMask to view your agreements.'
+            : wallet.status === 'wrong-network'
+              ? 'Connected wallet is on the wrong network. Switch MetaMask to Hardhat Local (31337) to view your agreements.'
+              : null
   const emptyMessage = scoped.length === 0
     ? mine ? 'This wallet is not a participant in any agreement.' : 'No agreements have been created on-chain yet.'
     : 'No agreements match this status.'

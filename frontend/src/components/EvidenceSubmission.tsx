@@ -3,7 +3,7 @@ import { createWalletClient, custom } from 'viem'
 import 'viem/window'
 import { submitEscrowMilestoneEvidence } from '../contracts/escrowWrite'
 import Toast, { type ToastType } from './Toast'
-import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
+import { getTransactionPhaseMessage, useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 import { getIpfsGatewayUrl } from '../utils/ipfsGateway'
 import DashboardIcon from './DashboardIcon'
@@ -30,9 +30,10 @@ function EvidenceSubmission({
   const [cid, setCid] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [isUploading, setIsUploading] = useState(false)
-  const { busy, isSubmitting, start, isBusy } = useEscrowTransaction('Submit evidence', agreementId, milestoneId)
+  const { busy, activePhase, start, isBusy } = useEscrowTransaction('Submit evidence', agreementId, milestoneId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
+  const phaseMessage = activePhase ? getTransactionPhaseMessage(activePhase) : ''
   const fileInputRef = useRef<HTMLInputElement>(null)
   const uploadRequestRef = useRef<AbortController | null>(null)
 
@@ -206,9 +207,13 @@ async function handleUpload() {
       return
     }
 
-    const result = start((account) => submitEscrowMilestoneEvidence(agreementId, milestoneId, trimmedCid, account))
+    const successMessage = 'Evidence submitted successfully! Transaction confirmed.'
+    const result = start(
+      (account) => submitEscrowMilestoneEvidence(agreementId, milestoneId, trimmedCid, account),
+      successMessage,
+    )
     if (!result) return
-    setMessage('Preparing transaction. Confirm in MetaMask.')
+    setMessage('')
     setTransactionHash('')
 
     try {
@@ -216,11 +221,7 @@ async function handleUpload() {
       if (!hash) return
 
       setTransactionHash(hash)
-      setMessage('Evidence submitted successfully! Transaction confirmed.')
-      setToast({
-        type: 'success',
-        message: 'Evidence submitted successfully! Transaction confirmed.',
-      })
+      setMessage(successMessage)
     } catch (err) {
       console.error('Evidence submission failed:', err)
 
@@ -228,10 +229,6 @@ async function handleUpload() {
 
       setMessage(`Evidence submission failed: ${friendlyMessage}`)
 
-      setToast({
-        type: 'error',
-        message: friendlyMessage,
-      })
     }
   }
 
@@ -372,11 +369,13 @@ async function handleUpload() {
           onClick={handleSubmit}
           disabled={busy || isUploading || !validCid}
         >
-          {isSubmitting ? 'Submitting Evidence...' : 'Submit Evidence On-Chain'}
+          {activePhase ? 'Submitting Evidence...' : 'Submit Evidence On-Chain'}
         </button>
       </section>
 
-      {message && <p className="action-status" role="status">{message}</p>}
+      {phaseMessage
+        ? <p className="action-status" role="status">{phaseMessage}</p>
+        : message && <p className="action-status" role="status">{message}</p>}
       {transactionHash && (
         <p className="action-transaction-hash">
           <strong>Transaction Hash:</strong> <code>{transactionHash}</code>

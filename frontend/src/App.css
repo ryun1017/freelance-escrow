@@ -196,6 +196,59 @@
   display: grid;
   justify-items: start;
   gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.transaction-banner > * { min-width: 0; max-width: 100%; }
+
+.transaction-banner-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.transaction-banner-heading strong { color: var(--color-text); }
+.transaction-banner p { margin: 0; overflow-wrap: anywhere; }
+
+.transaction-banner-wallet {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.transaction-banner-wallet > span {
+  color: var(--color-text-secondary);
+  font-weight: var(--weight-semibold);
+}
+
+.transaction-banner-hash {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  width: 100%;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.transaction-banner-hash > span {
+  color: var(--color-text-secondary);
+  font-weight: var(--weight-semibold);
+}
+
+.transaction-banner .detail-copy { max-width: 100%; }
+.transaction-banner .detail-copy-line code { overflow-wrap: anywhere; }
+
+.transaction-banner-unverified {
+  border-color: var(--color-warning-text);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
 }
 
 .transaction-banner > button { margin-top: 0; }

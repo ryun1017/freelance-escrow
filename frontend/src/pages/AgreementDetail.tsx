@@ -13,7 +13,6 @@ import MilestoneApproval from '../components/MilestoneApproval'
 import DisputeSubmission from '../components/DisputeSubmission'
 import DisputeResolution from '../components/DisputeResolution'
 import AgreementCancellation from '../components/AgreementCancellation'
-import Toast, { type ToastType } from '../components/Toast'
 import AgreementTimeline from '../components/AgreementTimeline'
 import AgreementMilestoneCard from '../components/AgreementMilestoneCard'
 import AgreementPaymentOverview from '../components/AgreementPaymentOverview'
@@ -47,11 +46,6 @@ function AgreementDetail({
     agreement: OnChainAgreementDetail | null
     error: string
   } | null>(null)
-  const [toast, setToast] = useState<{
-    type: ToastType
-    message: string
-  } | null>(null)
-
   const currentResult = result?.context === context ? result : null
   const agreement = currentResult?.agreement ?? null
   const isCancelled = agreement?.status === 'CANCELLED'
@@ -109,6 +103,26 @@ function AgreementDetail({
     }
   }
 
+  const walletContextLabel = connectedAccount && connectedChainId === ESCROW_CHAIN_ID
+    ? 'Connected Wallet Role:'
+    : 'Wallet Status:'
+  const walletContextValue = !connectedAccount
+    ? 'NOT CONNECTED'
+    : connectedChainId === null
+      ? 'UNVERIFIED'
+      : connectedChainId !== ESCROW_CHAIN_ID
+        ? 'WRONG NETWORK'
+        : role
+  const walletContextMessage = !connectedAccount
+    ? 'Wallet not connected. Connect MetaMask to identify your role.'
+    : connectedChainId === null
+      ? 'Wallet network could not be verified. Reconnect MetaMask and verify Hardhat Local (31337).'
+      : connectedChainId !== ESCROW_CHAIN_ID
+        ? 'Connected wallet is on the wrong network. Switch MetaMask to Hardhat Local (31337).'
+        : role === 'VISITOR'
+          ? 'Connected wallet is not a participant in this agreement.'
+          : 'Verified against this on-chain agreement.'
+
   const milestones = agreement?.milestones ?? []
   const settled = milestones.filter(({ status }) => status === 'PAID' || status === 'REFUNDED').length
 
@@ -147,16 +161,8 @@ function AgreementDetail({
               </div>
             </div>
             <div className="detail-wallet-role">
-              <p><strong>Connected Wallet Role:</strong> <span className="detail-role-value">{role}</span></p>
-              <p className="field-hint">
-                {!connectedAccount
-                  ? 'Connect MetaMask to identify your role.'
-                  : connectedChainId !== ESCROW_CHAIN_ID
-                    ? 'Switch MetaMask to Hardhat Local (31337).'
-                    : role === 'VISITOR'
-                      ? 'Connected wallet is not a participant in this agreement.'
-                      : 'Verified against this on-chain agreement.'}
-              </p>
+              <p><strong>{walletContextLabel}</strong> <span className="detail-role-value">{walletContextValue}</span></p>
+              <p className="field-hint">{walletContextMessage}</p>
             </div>
           </header>
 
@@ -192,9 +198,6 @@ function AgreementDetail({
                   <AgreementCancellation
                     agreementId={agreement.id}
                     totalDepositedEth={String(agreement.totalDepositedEth)}
-                    onNotify={(type, message) => {
-                      setToast({ type, message })
-                    }}
                   />
                 )}
 
@@ -213,9 +216,6 @@ function AgreementDetail({
                         <DisputeSubmission
                           agreementId={agreement.id}
                           milestoneId={milestone.id}
-                          onNotify={(type, message) => {
-                            setToast({ type, message })
-                          }}
                         />
                       )}
                     </>
@@ -226,17 +226,11 @@ function AgreementDetail({
                         agreementId={agreement.id}
                         milestoneId={milestone.id}
                         amountEth={milestone.amountEth}
-                        onNotify={(type, message) => {
-                          setToast({ type, message })
-                        }}
                       />
 
                       <DisputeSubmission
                         agreementId={agreement.id}
                         milestoneId={milestone.id}
-                        onNotify={(type, message) => {
-                          setToast({ type, message })
-                        }}
                       />
                     </>
 
@@ -246,9 +240,6 @@ function AgreementDetail({
                       agreementId={agreement.id}
                       milestoneId={milestone.id}
                       amountEth={milestone.amountEth}
-                      onNotify={(type, message) => {
-                        setToast({ type, message })
-                      }}
                     />
                   ) : milestone.status === 'PAID' || milestone.status === 'REFUNDED' ? null : (
                     <MilestoneActions
@@ -285,12 +276,6 @@ function AgreementDetail({
         </>
       )}
 
-      {toast && (
-        <Toast
-          notification={toast}
-          onClose={() => setToast(null)}
-        />
-      )}
     </section>
   )
 }

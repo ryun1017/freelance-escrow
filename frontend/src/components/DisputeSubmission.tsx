@@ -1,26 +1,24 @@
 
 import { useState } from 'react'
 import { raiseEscrowDispute } from '../contracts/escrowWrite'
-import type { ToastType } from './Toast'
-import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
+import { getTransactionPhaseMessage, useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 import DashboardIcon from './DashboardIcon'
 
 interface DisputeSubmissionProps {
   agreementId: number
   milestoneId: number
-  onNotify: (type: ToastType, message: string) => void
 }
 
 function DisputeSubmission({
   agreementId,
   milestoneId,
-  onNotify,
 }: DisputeSubmissionProps) {
   const [reason, setReason] = useState('')
-  const { busy, isSubmitting, start } = useEscrowTransaction('Raise dispute', agreementId, milestoneId)
+  const { busy, activePhase, start } = useEscrowTransaction('Raise dispute', agreementId, milestoneId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
+  const phaseMessage = activePhase ? getTransactionPhaseMessage(activePhase) : ''
 
   const reasonBytes = new TextEncoder().encode(
     reason.trim()
@@ -32,19 +30,21 @@ function DisputeSubmission({
   async function handleSubmit() {
     if (busy || !isValidReason) return
 
-    const result = start((account) => raiseEscrowDispute(agreementId, milestoneId, reason, account))
+    const successMessage = 'Dispute raised successfully! Transaction confirmed.'
+    const result = start(
+      (account) => raiseEscrowDispute(agreementId, milestoneId, reason, account),
+      successMessage,
+    )
     if (!result) return
-    setMessage('Preparing dispute. Confirm in MetaMask.')
+    setMessage('')
     setTransactionHash('')
 
     try {
       const hash = await result
       if (!hash) return
 
-      const successMessage = 'Dispute raised successfully! Transaction confirmed.'
       setTransactionHash(hash)
       setMessage(successMessage)
-      onNotify('success', successMessage)
     } catch (err) {
       console.error('Dispute submission failed:', err)
 
@@ -52,7 +52,6 @@ function DisputeSubmission({
 
       setMessage(`Dispute failed: ${friendlyMessage}`)
 
-      onNotify('error', friendlyMessage)
     }
   }
 
@@ -98,10 +97,12 @@ function DisputeSubmission({
         onClick={handleSubmit}
         disabled={busy || !isValidReason}
       >
-        {isSubmitting ? 'Submitting Dispute...' : 'Raise Dispute On-Chain'}
+        {activePhase ? 'Submitting Dispute...' : 'Raise Dispute On-Chain'}
       </button>
 
-      {message && <p role="status" className="action-status">{message}</p>}
+      {phaseMessage
+        ? <p role="status" className="action-status">{phaseMessage}</p>
+        : message && <p role="status" className="action-status">{message}</p>}
       {transactionHash && (
         <p className="action-transaction-hash">
           <strong>Transaction Hash:</strong> <code>{transactionHash}</code>

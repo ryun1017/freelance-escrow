@@ -4,8 +4,7 @@ import { formatEther, isAddress, parseEther } from 'viem'
 import './CreateAgreement.css'
 import { ESCROW_CHAIN_ID } from '../contracts/escrowConfig'
 import { createEscrowAgreement } from '../contracts/escrowWrite'
-import Toast, { type ToastType } from '../components/Toast'
-import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
+import { getTransactionPhaseMessage, useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 import type { CreateAgreementDraftIdentity } from '../utils/createAgreementDraftIdentity'
 
@@ -123,8 +122,8 @@ function validateAgreement(
 
   const validClient = Boolean(clientAddress && isAddress(clientAddress))
   if (!validClient) {
-    errors.client = 'Connect MetaMask to Hardhat Local to identify the Client wallet.'
-    report('Please connect your MetaMask wallet first.')
+    errors.client = 'Wallet not connected. Connect MetaMask to identify the Client wallet.'
+    report(errors.client)
   }
 
   if (validClient && validFreelancer && validArbiter && clientAddress) {
@@ -221,15 +220,15 @@ function CreateAgreement({
   const [messageKind, setMessageKind] = useState<MessageKind>('status')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({ milestones: {} })
   const [previewOpen, setPreviewOpen] = useState(false)
-  const { busy, isSubmitting, start } = useEscrowTransaction('Create agreement')
+  const { busy, activePhase, start } = useEscrowTransaction('Create agreement')
   const [transactionHash, setTransactionHash] = useState('')
-  const [toast, setToast] = useState<{
-    type: ToastType
-    message: string
-  } | null>(null)
-
   const totalWei = calculateTotalWei(currentMilestones)
   const networkReady = Boolean(clientAddress && isAddress(clientAddress) && chainId === ESCROW_CHAIN_ID)
+  const clientWalletFallback = !clientAddress ? 'Wallet not connected'
+    : chainId === null ? 'Network unverified'
+      : chainId !== ESCROW_CHAIN_ID ? 'Wrong network'
+        : 'Wallet context unavailable'
+  const phaseMessage = activePhase ? getTransactionPhaseMessage(activePhase) : ''
 
   function clearFeedback() {
     setFieldErrors({ milestones: {} })
@@ -354,6 +353,7 @@ function CreateAgreement({
       chainId,
     }
 
+    const successMessage = 'Agreement created successfully on Hardhat Local! Transaction confirmed.'
     const result = start((account) => createEscrowAgreement({
       clientAddress: account,
       projectTitle: currentProjectTitle,
@@ -363,13 +363,12 @@ function CreateAgreement({
         title: item.title,
         amount: item.amount,
       })),
-    }))
+    }), successMessage)
     if (!result) return
     onCreateSubmissionStart(submissionIdentity)
     setPreviewOpen(false)
     setTransactionHash('')
-    setToast(null)
-    setMessage('Preparing transaction. Please confirm in MetaMask.')
+    setMessage('')
     setMessageKind('status')
 
     try {
@@ -378,15 +377,8 @@ function CreateAgreement({
 
       setTransactionHash(hash)
 
-      const successMessage =
-        'Agreement created successfully on Hardhat Local! Transaction confirmed.'
-
       setMessage(successMessage)
       setMessageKind('status')
-      setToast({
-        type: 'success',
-        message: successMessage,
-      })
     } catch (err) {
       console.error('Agreement creation failed:', err)
 
@@ -395,10 +387,6 @@ function CreateAgreement({
       setMessage(`Transaction failed: ${friendlyMessage}`)
       setMessageKind('status')
 
-      setToast({
-        type: 'error',
-        message: friendlyMessage,
-      })
     }
   }
 
@@ -460,7 +448,7 @@ function CreateAgreement({
                 <p className="field-hint">Read-only · Connected transaction signer</p>
               </div>
               <code title={networkReady ? clientAddress ?? undefined : undefined}>
-                {networkReady ? clientAddress : 'Connect MetaMask to Hardhat Local'}
+                {networkReady ? clientAddress : clientWalletFallback}
               </code>
               {inputError('create-client-error', fieldErrors.client)}
             </div>
@@ -603,7 +591,7 @@ function CreateAgreement({
           </dl>
           <div className="create-summary-client">
             <span className="create-field-label">Client Wallet</span>
-            <code>{networkReady ? clientAddress : 'Wallet context unavailable'}</code>
+            <code>{networkReady ? clientAddress : clientWalletFallback}</code>
             {fieldErrors.client && <p className="create-field-error" role="alert">{fieldErrors.client}</p>}
           </div>
           <section className="create-breakdown" aria-labelledby="payment-breakdown-heading">
@@ -639,20 +627,20 @@ function CreateAgreement({
               onClick={submitAgreement}
               disabled={busy || !networkReady}
             >
-              {isSubmitting ? 'Processing Transaction...' : 'Create On-Chain Agreement'}
+              {activePhase ? 'Processing Transaction...' : 'Create On-Chain Agreement'}
             </button>
           </div>
 
-          {message && messageKind === 'status' && (
+          {phaseMessage
+            ? <p className="notice create-action-message" role="status">{phaseMessage}</p>
+            : message && messageKind === 'status' && (
             <p className="notice create-action-message" role="status">{message}</p>
-          )}
+            )}
           {transactionHash && (
             <p className="transaction-hash">
               <strong>Transaction Hash:</strong> <code>{transactionHash}</code>
             </p>
           )}
-          {toast && <Toast notification={toast} onClose={() => setToast(null)} />}
-
           {previewOpen && totalWei !== null && (
             <section className="create-preview" aria-labelledby="agreement-preview-heading" aria-live="polite">
               <header>

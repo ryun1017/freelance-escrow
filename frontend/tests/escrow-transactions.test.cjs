@@ -133,15 +133,19 @@ test('receipt: viem 2.57.7 reports only the mined same-nonce replacement after m
   assert.deepEqual(checks, [hash, hash, actualHash])
 })
 
-function fixture(confirm, getStartBlock) {
+function fixture(confirm, getStartBlock, observeTerminal = () => {}) {
   const states = []
   const confirmed = []
+  const terminal = []
   let invalidations = 0
   const controller = createEscrowTransactions(
     confirm, (pending) => states.push(pending), (value) => confirmed.push(value),
-    () => { invalidations += 1 }, getStartBlock,
+    () => { invalidations += 1 }, getStartBlock, (outcome) => {
+      terminal.push(outcome)
+      observeTerminal(outcome)
+    },
   )
-  return { ...controller, states, confirmed, invalidations: () => invalidations }
+  return { ...controller, states, confirmed, terminal, invalidations: () => invalidations }
 }
 
 let observationId = 0
@@ -468,6 +472,10 @@ test('lifecycle: before the first wallet await, a simultaneous call is already l
   receipt.resolve({ hash: actualHash, status: 'success' })
   assert.equal(await result, actualHash)
   assert.deepEqual(f.confirmed, [scope])
+  assert.deepEqual(f.terminal, [{
+    operationId: 1, scope, status: 'success', hash: actualHash,
+    message: 'Submit evidence transaction confirmed.',
+  }])
   assert.equal(f.states.at(-1), null)
   assert.equal(f.invalidations(), 0)
 })
@@ -478,6 +486,9 @@ test('lifecycle: user rejection releases the lock without polling for a receipt'
   await assert.rejects(f.start(scope, async () => { throw rejection }), { code: 4001 })
   assert.equal(f.isBusy(), false)
   assert.equal(f.confirmed.length, 0)
+  assert.equal(f.terminal.length, 1)
+  assert.equal(f.terminal[0].status, 'failure')
+  assert.equal(f.terminal[0].error, rejection)
 })
 
 for (const [outcome, invalidations] of [
@@ -493,6 +504,11 @@ for (const [outcome, invalidations] of [
     assert.equal(f.isBusy(), false)
     assert.equal(f.confirmed.length, 0)
     assert.equal(f.invalidations(), invalidations)
+    assert.equal(f.terminal.length, 1)
+    assert.equal(f.terminal[0].operationId, 1)
+    assert.equal(f.terminal[0].scope, scope)
+    assert.equal(f.terminal[0].status, 'failure')
+    assert.equal(f.terminal[0].hash, actualHash)
   })
 }
 
@@ -520,6 +536,79 @@ test('lifecycle: timeout and RPC failure keep the same hash; a manual check can 
   assert.equal(await result, hash)
   assert.equal(sends, 1)
   assert.deepEqual(seen, [hash, hash, hash])
+  assert.equal(f.terminal.length, 1, 'Unverified retries published a duplicate terminal outcome')
+  assert.equal(f.terminal[0].operationId, 1)
+  assert.equal(f.terminal[0].hash, hash)
   assert.equal(await f.start(scope, async () => hash), hash)
   assert.equal(f.confirmed.length, 2)
+  assert.deepEqual(f.terminal.map(({ operationId }) => operationId), [1, 2])
+})
+
+test('lifecycle: a failed receipt recovered by Check Receipt Again publishes one failure, not success', async () => {
+  let attempts = 0
+  const f = fixture(async () => {
+    attempts += 1
+    if (attempts === 1) throw new Error('RPC unavailable')
+    return { hash: actualHash, status: 'replaced', receiptStatus: 'success' }
+  })
+  const result = f.start(scope, async () => hash)
+  await nextTurn()
+  assert.equal(f.terminal.length, 0, 'Unverified receipt emitted a premature outcome')
+  f.retryReceipt()
+  await assert.rejects(result, /different transaction replaced/)
+  assert.equal(f.terminal.length, 1)
+  assert.deepEqual(f.terminal[0], {
+    operationId: 1,
+    scope,
+    status: 'failure',
+    hash: actualHash,
+    error: f.terminal[0].error,
+  })
+  assert.match(f.terminal[0].error.message, /different transaction replaced/)
+  assert.equal(f.confirmed.length, 0)
+  assert.equal(f.invalidations(), 1)
+  assert.equal(f.isBusy(), false)
+})
+
+test('lifecycle: a throwing terminal observer cannot change success or prevent confirmation callbacks', async () => {
+  const logged = []
+  const originalError = console.error
+  console.error = (message) => logged.push(message)
+  try {
+    const f = fixture(
+      async () => ({ hash: actualHash, status: 'success' }),
+      undefined,
+      () => { throw new Error('toast host failed') },
+    )
+    assert.equal(await f.start(scope, async () => hash), actualHash)
+    assert.deepEqual(f.confirmed, [scope])
+    assert.equal(f.terminal.length, 1)
+    assert.equal(f.terminal[0].status, 'success')
+    assert.equal(f.isBusy(), false)
+    assert.match(logged[0], /terminal outcome observer failed/)
+  } finally {
+    console.error = originalError
+  }
+})
+
+test('lifecycle: a throwing terminal observer does not skip different-replacement invalidation', async () => {
+  const logged = []
+  const originalError = console.error
+  console.error = (message) => logged.push(message)
+  try {
+    const f = fixture(
+      async () => ({ hash: actualHash, status: 'replaced', receiptStatus: 'success' }),
+      undefined,
+      () => { throw new Error('toast host failed') },
+    )
+    await assert.rejects(f.start(scope, async () => hash), /different transaction replaced/)
+    assert.equal(f.terminal.length, 1)
+    assert.equal(f.terminal[0].status, 'failure')
+    assert.equal(f.confirmed.length, 0)
+    assert.equal(f.invalidations(), 1)
+    assert.equal(f.isBusy(), false)
+    assert.match(logged[0], /terminal outcome observer failed/)
+  } finally {
+    console.error = originalError
+  }
 })

@@ -148,13 +148,22 @@ async function runScenario({ name, run }) {
     const wallet = container.querySelector('[role="group"][aria-label="Wallet Information"]')
     check(wallet?.textContent.includes('Wallet disconnected') && !wallet.querySelector('.wallet-address, .wallet-network-name'),
       'A disconnected wallet displayed account or network data')
+    check(text().includes('Wallet not connected') && !text().includes('Switch MetaMask to Hardhat Local'),
+      'A disconnected wallet was given wrong-network instructions')
     check(button('Create Agreement').disabled, 'Disconnected wallet allowed writes')
+  }
+  const expectChecking = () => {
+    const wallet = container.querySelector('[role="group"][aria-label="Wallet Information"]')
+    check(wallet?.textContent.includes('Verifying wallet') && !wallet.querySelector('.wallet-address, .wallet-network-name'),
+      'An unverified wallet displayed stale account or network data')
+    check(text().includes('Verifying wallet connection and network') && button('Create Agreement').disabled,
+      'Wallet verification did not keep writes gated')
   }
 
   try {
     await run({
       container, provider, reads, rpc, update, render, unmount, text, click, button, detail,
-      expectWallet, expectDisconnected,
+      expectWallet, expectDisconnected, expectChecking,
       app: (strict = false) => render(strict ? <StrictMode><App /></StrictMode> : <App />),
       resolve: (read, data) => update(() => read.resolve(data)),
       reject: (read, message) => update(() => read.reject(new Error(message))),
@@ -210,7 +219,7 @@ for (const [name, context, newId] of [
     await resolve(reads[1], agreement('New context', newId))
     check(text().includes('New context'), 'The new context never rendered')
     if (name === 'account') check(text().includes('Connected Wallet Role: CLIENT'), 'Role stayed stale')
-    if (name === 'network') check(text().includes('Connected Wallet Role: VISITOR'), 'Wrong network retained a role')
+    if (name === 'network') check(text().includes('Wallet Status: WRONG NETWORK'), 'Wrong network retained a role')
   })
 }
 
@@ -264,6 +273,32 @@ scenario('wallet: overlapping refreshes publish only the latest snapshot', async
   expectWallet(arbiter, 'Anvil / Hardhat Local', true)
 })
 
+scenario('wallet: pending verification does not claim a disconnected or connected state', async ({
+  app, provider, resolve, expectChecking, expectWallet,
+}) => {
+  const accounts = provider.hold('eth_accounts')
+  await app()
+  expectChecking()
+  await resolve(accounts, [client])
+  expectWallet(client, 'Anvil / Hardhat Local', true)
+})
+
+scenario('wallet: failed verification is distinct from disconnect and wrong network', async ({
+  app, provider, update, expectChecking, container, button,
+}) => {
+  const chain = provider.hold('eth_chainId')
+  await app()
+  expectChecking()
+  await update(() => chain.reject(new Error('Network read failed')))
+  const wallet = container.querySelector('[role="group"][aria-label="Wallet Information"]')
+  check(wallet.textContent.includes('Wallet unverified') &&
+    !wallet.querySelector('.wallet-address, .wallet-network-name') &&
+    container.textContent.includes('Wallet status could not be verified') &&
+    !container.textContent.includes('Switch MetaMask to Hardhat Local') &&
+    button('Create Agreement').disabled,
+  'A failed wallet read was misrepresented as disconnected, connected or on a wrong network')
+})
+
 scenario('wallet: accountsChanged supersedes a pending eth_accounts result', async ({ app, provider, update, resolve, expectWallet }) => {
   const old = provider.hold('eth_accounts')
   await app()
@@ -299,7 +334,7 @@ scenario('wallet: an empty account event clears state and invalidates older read
 })
 
 scenario('wallet: account and chain changes between awaits never publish a mixed snapshot', async ({
-  app, provider, update, resolve, expectDisconnected, expectWallet,
+  app, provider, update, resolve, expectChecking, expectWallet,
 }) => {
   const staleChain = provider.hold('eth_chainId')
   await app()
@@ -309,7 +344,7 @@ scenario('wallet: account and chain changes between awaits never publish a mixed
   await update(() => provider.emit('accountsChanged', [client]))
   await resolve(staleChain, localChain)
   await resolve(staleAccounts, [freelancer])
-  expectDisconnected()
+  expectChecking()
   await resolve(newChain, '0x1')
   expectWallet(client, 'Ethereum Mainnet', false)
 })
@@ -322,7 +357,7 @@ scenario('wallet: wrong network blocks detail actions; returning restores the de
   await click('View Details')
   await update(() => provider.emit('chainChanged', '0x1'))
   expectWallet(freelancer, 'Ethereum Mainnet', false)
-  check(text().includes('Agreement transactions are disabled.'), 'Wrong network kept detail actions enabled')
+  check(text().includes('Connected wallet is on the wrong network'), 'Wrong network kept detail actions enabled')
   await update(() => provider.emit('chainChanged', localChain))
   expectWallet(freelancer, 'Anvil / Hardhat Local', true)
   await resolve(reads[1], agreement('Restored local detail'))
@@ -333,24 +368,34 @@ scenario('wallet: wrong network blocks detail actions; returning restores the de
 for (const [label, chain, network, allowed] of [
   ['local chain', '0x7a69', 'Anvil / Hardhat Local', true],
   ['wrong chain', '0x1', 'Ethereum Mainnet', false],
-  ['partially parseable chain', '0x7a69oops', 'Not connected', false],
-  ['empty chain', '', 'Not connected', false],
-  ['malformed hex chain', '7a69', 'Not connected', false],
-  ['leading zero', '0x07a69', 'Not connected', false],
-  ['unsafe integer', '0x20000000000000', 'Not connected', false],
+  ['partially parseable chain', '0x7a69oops', 'Unknown network', false],
+  ['empty chain', '', 'Unknown network', false],
+  ['malformed hex chain', '7a69', 'Unknown network', false],
+  ['leading zero', '0x07a69', 'Unknown network', false],
+  ['unsafe integer', '0x20000000000000', 'Unknown network', false],
 ]) {
-  scenario(`R12: provider RPC ${label} has the correct write gate`, async ({ app, provider, expectWallet }) => {
+  scenario(`R12: provider RPC ${label} has the correct write gate`, async ({ app, provider, container, expectWallet }) => {
     provider.chain = chain
     await app()
     expectWallet(freelancer, network, allowed)
+    if (!allowed && network === 'Unknown network') {
+      check(container.querySelector('.wallet-network .status-badge').textContent === 'Network unverified' &&
+        container.textContent.includes('Wallet network could not be verified') &&
+        !container.textContent.includes('Switch MetaMask to Hardhat Local'),
+      'An unknown network was presented as a verified wrong network')
+    }
   })
 }
 
-scenario('R12: malformed chainChanged closes the write gate until a valid event arrives', async ({ app, provider, update, expectWallet }) => {
+scenario('R12: malformed chainChanged closes the write gate until a valid event arrives', async ({
+  app, provider, update, expectWallet, container,
+}) => {
   await app()
   expectWallet(freelancer, 'Anvil / Hardhat Local', true)
   await update(() => provider.emit('chainChanged', '0x7a69oops'))
-  expectWallet(freelancer, 'Not connected', false)
+  expectWallet(freelancer, 'Unknown network', false)
+  check(!container.textContent.includes('Switch MetaMask to Hardhat Local'),
+    'An unknown chain was presented as a known wrong network')
   await update(() => provider.emit('chainChanged', localChain))
   expectWallet(freelancer, 'Anvil / Hardhat Local', true)
 })
@@ -474,11 +519,19 @@ scenario('detail: precise escrow, copy and You marker follow the verified partic
     check(markedRole() === 'Client You' && !text().includes('Copied to clipboard'), 'Participant marker or feedback was stale')
     await detail({ connectedAccount: client, connectedChainId: 1 })
     await resolve(reads[2], data)
-    check(!markedRole() && text().includes('Connected Wallet Role: VISITOR') && text().includes('Switch MetaMask to Hardhat Local'),
+    check(!markedRole() && text().includes('Wallet Status: WRONG NETWORK') && text().includes('Connected wallet is on the wrong network'),
       'Wrong network kept a participant role')
     await detail({ connectedAccount: null })
     await resolve(reads[3], data)
-    check(!markedRole() && text().includes('Connect MetaMask to identify your role.'), 'Disconnected context kept a participant role')
+    check(!markedRole() && text().includes('Wallet Status: NOT CONNECTED') &&
+      text().includes('Wallet not connected. Connect MetaMask to identify your role.'),
+    'Disconnected context kept a participant role')
+    const visitor = `0x${'4'.repeat(40)}`
+    await detail({ connectedAccount: visitor, connectedChainId: 31337 })
+    await resolve(reads[4], data)
+    check(text().includes('Connected Wallet Role: VISITOR') &&
+      text().includes('Connected wallet is not a participant in this agreement.'),
+    'A verified non-participant was not identified as a visitor')
   } finally {
     if (original) Object.defineProperty(navigator, 'clipboard', original)
     else delete navigator.clipboard

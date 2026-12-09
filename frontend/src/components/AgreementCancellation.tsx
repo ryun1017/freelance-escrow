@@ -1,35 +1,34 @@
 
 import { useState } from 'react'
 import { cancelEscrowAgreement } from '../contracts/escrowWrite'
-import type { ToastType } from './Toast'
-import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
+import { getTransactionPhaseMessage, useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 import DashboardIcon from './DashboardIcon'
 
 interface AgreementCancellationProps {
   agreementId: number
   totalDepositedEth: string
-  onNotify: (type: ToastType, message: string) => void
 }
 
 function AgreementCancellation({
   agreementId,
   totalDepositedEth,
-  onNotify,
 }: AgreementCancellationProps) {
   const [showConfirmation, setShowConfirmation] = useState(false)
-  const { busy, isSubmitting, start } = useEscrowTransaction('Cancel and refund', agreementId)
+  const { busy, activePhase, start } = useEscrowTransaction('Cancel and refund', agreementId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
+  const phaseMessage = activePhase ? getTransactionPhaseMessage(activePhase) : ''
 
   async function handleCancelAgreement() {
     if (!showConfirmation || busy) {
       return
     }
 
-    const result = start((account) => cancelEscrowAgreement(agreementId, account))
+    const successMessage = 'Agreement cancelled successfully! Escrow refunded to Client.'
+    const result = start((account) => cancelEscrowAgreement(agreementId, account), successMessage)
     if (!result) return
-    setMessage('Preparing cancellation. Confirm in MetaMask.')
+    setMessage('')
     setTransactionHash('')
 
     try {
@@ -38,13 +37,7 @@ function AgreementCancellation({
 
       setTransactionHash(hash)
 
-      const successMessage =
-        'Agreement cancelled successfully! Escrow refunded to Client.'
-
       setMessage(successMessage)
-
-      onNotify('success', successMessage)
-
       setShowConfirmation(false)
     } catch (err) {
       console.error('Agreement cancellation failed:', err)
@@ -53,7 +46,6 @@ function AgreementCancellation({
 
       setMessage(`Cancellation failed: ${friendlyMessage}`)
 
-      onNotify('error', friendlyMessage)
     }
   }
 
@@ -106,7 +98,7 @@ function AgreementCancellation({
                 void handleCancelAgreement()
               }}
             >
-              {isSubmitting ? 'Processing Cancellation...' : 'Confirm Cancellation On-Chain'}
+              {activePhase ? 'Processing Cancellation...' : 'Confirm Cancellation On-Chain'}
             </button>
             <button
               type="button"
@@ -123,7 +115,9 @@ function AgreementCancellation({
         </div>
       )}
 
-      {message && <p role="status" className="action-status">{message}</p>}
+      {phaseMessage
+        ? <p role="status" className="action-status">{phaseMessage}</p>
+        : message && <p role="status" className="action-status">{message}</p>}
       {transactionHash && (
         <p className="action-transaction-hash">
           <strong>Transaction Hash:</strong> <code>{transactionHash}</code>
