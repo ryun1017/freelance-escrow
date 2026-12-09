@@ -23,6 +23,7 @@ interface AppShellProps {
   wallet: WalletPresentation
   onNavigate: (page: NavigationPage) => void
   feedback: ReactNode
+  notifications: ReactNode
   children: ReactNode
 }
 
@@ -64,7 +65,7 @@ function WalletAddress({ account }: { account: string }) {
   )
 }
 
-function AppShell({ page, agreementId, wallet, onNavigate, feedback, children }: AppShellProps) {
+function AppShell({ page, agreementId, wallet, onNavigate, feedback, notifications, children }: AppShellProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuToggle = useRef<HTMLButtonElement>(null)
   const title = page === 'create' ? 'Create Agreement'
@@ -181,6 +182,7 @@ function AppShell({ page, agreementId, wallet, onNavigate, feedback, children }:
           {feedback}
           {children}
         </main>
+        {notifications}
       </div>
     </div>
   )

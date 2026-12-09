@@ -290,7 +290,18 @@
 }
 
 @media (max-width: 600px) {
-  .app-shell { --layout-gutter: var(--space-4); }
+  .app-shell {
+    --layout-gutter: var(--space-4);
+    height: 100svh;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .app-workspace {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    min-height: 0;
+  }
+
   .app-sidebar { display: grid; gap: var(--space-2); }
   .sidebar-header { justify-content: space-between; }
   .navigation-toggle { display: inline-flex; }
@@ -313,5 +324,10 @@
 
   .app-topbar { align-items: flex-start; flex-direction: column; }
   .app-topbar h1 { font-size: var(--text-xl); }
-  .app-main { padding-block-start: var(--space-4); }
+  .app-main {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding-block-start: var(--space-4);
+  }
 }

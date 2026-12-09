@@ -29,7 +29,9 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function scenario(name, run, viewportWidth) { scenarios.push({ name, run, viewportWidth }) }
+function scenario(name, run, viewportWidth, viewportHeight) {
+  scenarios.push({ name, run, viewportWidth, viewportHeight })
+}
 
 const operations = [
   ['create', client, 0, 'Create On-Chain Agreement', 'createAgreement'],
@@ -56,12 +58,12 @@ const successMessages = {
   cancel: 'Agreement cancelled successfully! Escrow refunded to Client.',
 }
 
-async function runScenario({ name, run, viewportWidth }) {
+async function runScenario({ name, run, viewportWidth, viewportHeight }) {
   let frame
   if (viewportWidth) {
     frame = document.createElement('iframe')
     frame.width = String(viewportWidth)
-    frame.height = '1800'
+    frame.height = String(viewportHeight ?? 1800)
     frame.style.border = '0'
     frame.style.colorScheme = 'dark'
     document.body.append(frame)
@@ -1440,6 +1442,20 @@ for (const width of [1440, 1024, 768, 390]) {
     check(style(get('.escrow-toast')).borderTopWidth === '1px' &&
       style(get('.escrow-toast')).borderTopColor === 'rgb(203, 213, 225)',
     'Toast lost its visible shared border')
+    const toastHost = get('.global-transaction-toast-host')
+    if (width <= 600) {
+      const mainBounds = get('.app-main').getBoundingClientRect()
+      const hostBounds = toastHost.getBoundingClientRect()
+      check(style(toastHost).position === 'static' &&
+        toastHost.parentElement.classList.contains('app-workspace') &&
+        mainBounds.bottom <= hostBounds.top + 0.5,
+      'Mobile Toast region is not reserved below the scrollable application content')
+    } else {
+      check(style(toastHost).position === 'fixed' &&
+        style(toastHost).top === '24px' && style(toastHost).right === '24px' &&
+        toastHost.getBoundingClientRect().width === 360,
+      'Desktop Toast placement or width changed')
+    }
     checkFit('Error notification')
 
     await f.click('Back to Dashboard')
@@ -1657,6 +1673,183 @@ for (const width of [1440, 1024, 768, 390]) {
     `Create Agreement preview overflowed or attempted a transaction at ${width}px`)
   }, width)
 }
+
+async function checkMobileToastStack(f) {
+  const page = f.container.ownerDocument
+  const view = page.defaultView
+  const failTransaction = async (operation, label) => {
+    await f.start(operation)
+    await f.click(label)
+    await f.broadcast()
+    await f.mined('reverted')
+  }
+  await failTransaction(operations[0], 'Create On-Chain Agreement')
+  await f.click('Dashboard')
+  await failTransaction(operations[3], 'Raise Dispute On-Chain')
+  await f.click('Dashboard')
+  await failTransaction(operations[5], 'Confirm Cancellation On-Chain')
+
+  const host = f.container.querySelector('.global-transaction-toast-host')
+  const workspace = f.container.querySelector('.app-workspace')
+  const main = f.container.querySelector('.app-main')
+  const toasts = [...host.querySelectorAll('.escrow-toast')]
+  check(view.innerWidth === 390, `Expected a 390px viewport, received ${view.innerWidth}px`)
+  check(toasts.length === 3, 'Persistent error notifications were discarded or replaced')
+  check(toasts.every((toast) =>
+    toast.querySelector('.escrow-toast-transaction-operation') &&
+    toast.textContent.includes('Transaction wallet') &&
+    toast.querySelector('.escrow-toast-close') &&
+    (!toast.textContent.includes('Transaction hash') ||
+      toast.querySelector('.escrow-toast-copy-value:last-child .detail-copy-line code')?.title === hash),
+  ), 'A stacked notification lost its message, transaction context, hash, or close button')
+
+  const hostBounds = host.getBoundingClientRect()
+  const mainBounds = main.getBoundingClientRect()
+  const workspaceBounds = workspace.getBoundingClientRect()
+  check(hostBounds.height <= view.innerHeight * 0.32 + 1 &&
+    hostBounds.bottom <= workspaceBounds.bottom + 0.5 &&
+    mainBounds.bottom <= hostBounds.top + 0.5,
+  'Toast region exceeded its bound or overlapped the scrollable application content')
+  check(host.scrollHeight > host.clientHeight, 'Stacked notifications did not expose a scrollable region')
+  check(page.documentElement.scrollWidth <= page.documentElement.clientWidth &&
+    host.scrollWidth <= host.clientWidth,
+  'Mobile Toast stack caused horizontal overflow')
+  check(toasts.map((toast) => toast.querySelector('.escrow-toast-transaction-operation').textContent.split(' · ')[0])
+    .join('|') === 'Create agreement|Raise dispute|Cancel and refund' &&
+    view.getComputedStyle(toasts[2]).order === '-1',
+  'Newest mobile notification was not visually promoted without changing notification order')
+
+  const firstToast = toasts[0]
+  const firstClose = firstToast.querySelector('.escrow-toast-close')
+  const scrollBeforeToastAccess = main.scrollTop
+  firstClose.scrollIntoView({ block: 'nearest' })
+  const firstCloseBounds = firstClose.getBoundingClientRect()
+  const firstCloseHit = page.elementFromPoint(
+    firstCloseBounds.left + firstCloseBounds.width / 2,
+    firstCloseBounds.top + firstCloseBounds.height / 2,
+  )
+  check(firstCloseBounds.top >= host.getBoundingClientRect().top - 0.5 &&
+    firstCloseBounds.bottom <= host.getBoundingClientRect().bottom + 0.5 &&
+    firstCloseHit === firstClose,
+  'A notification close control was not reachable by scrolling the bounded Toast region')
+  check(main.scrollTop === scrollBeforeToastAccess, 'Accessing a stacked Toast moved the application page')
+
+  for (const toast of toasts.slice(1)) {
+    const close = toast.querySelector('.escrow-toast-close')
+    close.scrollIntoView({ block: 'nearest' })
+    const rect = close.getBoundingClientRect()
+    const hit = page.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    check(rect.top >= host.getBoundingClientRect().top - 0.5 &&
+      rect.bottom <= host.getBoundingClientRect().bottom + 0.5 &&
+      hit === close,
+    'A later notification close control was inaccessible in the scrollable Toast region')
+  }
+
+  host.scrollTop = 0
+  await f.click('Dashboard')
+  const button = f.button('Create Agreement', 1)
+  button.scrollIntoView({ block: 'center' })
+  const buttonBounds = button.getBoundingClientRect()
+  const hit = page.elementFromPoint(
+    buttonBounds.left + buttonBounds.width / 2,
+    buttonBounds.top + buttonBounds.height / 2,
+  )
+  check(main.scrollTop > 0 && buttonBounds.top >= main.getBoundingClientRect().top &&
+    buttonBounds.bottom <= main.getBoundingClientRect().bottom &&
+    hit === button,
+  'The primary action was not visible and hit-testable without dismissing notifications')
+
+  const hostTopBeforeScroll = host.getBoundingClientRect().top
+  main.scrollTop = main.scrollHeight
+  check(main.scrollTop > 0 && host.getBoundingClientRect().top === hostTopBeforeScroll,
+    'Toast region was not discoverable while the application page was scrolled')
+
+  button.scrollIntoView({ block: 'center' })
+  const actionBounds = button.getBoundingClientRect()
+  const actionHit = page.elementFromPoint(
+    actionBounds.left + actionBounds.width / 2,
+    actionBounds.top + actionBounds.height / 2,
+  )
+  check(actionHit === button, 'The primary action could not be hit-tested while notifications remained')
+  await f.update(() => actionHit.click())
+  await f.update(() => {
+    f.input('#create-project-title', 'Toast stacking check')
+    f.input('#create-freelancer', freelancer)
+    f.input('#create-arbiter', arbiter)
+    f.input('#create-milestone-title-1', 'Delivery')
+    f.input('#create-milestone-amount-1', '1')
+  })
+  await f.click('Create On-Chain Agreement')
+  await f.broadcast()
+  await f.mined('reverted')
+  const newestToast = host.querySelector('.escrow-toast:last-child')
+  const newestBounds = newestToast.getBoundingClientRect()
+  const newestClose = newestToast.querySelector('.escrow-toast-close')
+  const newestCloseBounds = newestClose.getBoundingClientRect()
+  const newestCloseHit = page.elementFromPoint(
+    newestCloseBounds.left + newestCloseBounds.width / 2,
+    newestCloseBounds.top + newestCloseBounds.height / 2,
+  )
+  check(host.querySelectorAll('.escrow-toast').length === 4 &&
+    main.scrollTop > 0 &&
+    newestBounds.top >= host.getBoundingClientRect().top - 0.5 &&
+    newestBounds.top < host.getBoundingClientRect().bottom &&
+    newestCloseBounds.bottom <= host.getBoundingClientRect().bottom + 0.5 &&
+    newestCloseHit === newestClose,
+  `A new notification was not discoverable while the page was scrolled down (count=${host.querySelectorAll('.escrow-toast').length}, top=${newestBounds.top}, host=${host.getBoundingClientRect().top}-${host.getBoundingClientRect().bottom}, scroll=${host.scrollTop}/${host.scrollHeight}/${host.clientHeight}, main=${main.scrollTop})`)
+
+  const hostNode = host
+  const dismissedToast = toasts[0]
+  await f.update(() => dismissedToast.querySelector('.escrow-toast-close').click())
+  check(!dismissedToast.isConnected && host.querySelectorAll('.escrow-toast').length === 3,
+    'Manual dismissal did not remove only its own notification')
+  await f.click('Dashboard')
+  check(hostNode.isConnected && hostNode.querySelectorAll('.escrow-toast').length === 3 &&
+    !dismissedToast.isConnected,
+  'Navigation remounted notifications or replayed a dismissed Toast')
+}
+
+for (const height of [640, 480]) {
+  scenario(`mobile Toast stack leaves controls reachable at 390x${height}`, checkMobileToastStack, 390, height)
+}
+
+scenario('mobile transaction Toast navigation does not reset its timer', async (f) => {
+  const timers = new Map()
+  const nativeSetTimeout = window.setTimeout
+  const nativeClearTimeout = window.clearTimeout
+  let nextTimerId = 0
+  window.setTimeout = (callback, delay) => {
+    const id = ++nextTimerId
+    timers.set(id, { callback, delay })
+    return id
+  }
+  window.clearTimeout = (id) => timers.delete(id)
+
+  try {
+    await f.start(operations[2])
+    await f.click('Approve & Pay On-Chain')
+    await f.broadcast()
+    await f.mined('success')
+    const host = f.container.querySelector('.global-transaction-toast-host')
+    const toast = host.querySelector('.escrow-toast-success')
+    check(timers.size === 1 && [...timers.values()][0].delay === 5000,
+      'Success notification did not retain its five-second timer')
+    await f.click('Back to Dashboard')
+    check(host.isConnected && host.querySelector('.escrow-toast-success') === toast &&
+      timers.size === 1 && nextTimerId === 1,
+    'Navigation remounted the Toast or reset its success timer')
+
+    await f.click('Menu')
+    await f.click('Create Agreement')
+    await f.click('Dashboard')
+    check(host.isConnected && host.querySelector('.escrow-toast-success') === toast &&
+      timers.size === 1 && nextTimerId === 1,
+    'Further navigation remounted the Toast or reset its success timer')
+  } finally {
+    window.setTimeout = nativeSetTimeout
+    window.clearTimeout = nativeClearTimeout
+  }
+}, 390, 640)
 
 async function run() {
   const results = []

@@ -273,24 +273,24 @@ function App() {
               )}
             </section>
           )}
-          {transactionToasts.length > 0 && (
-            <div className="global-transaction-toast-host" role="region" aria-label="Transaction notifications">
-              {transactionToasts.map(({ operationId, notification }) => (
-                <Toast
-                  key={operationId}
-                  notification={notification}
-                  global
-                  onClose={() => {
-                    setTransactionToasts((current) =>
-                      current.filter((item) => item.operationId !== operationId),
-                    )
-                  }}
-                />
-              ))}
-            </div>
-          )}
         </>
       }
+      notifications={transactionToasts.length > 0 && (
+        <div className="global-transaction-toast-host" role="region" aria-label="Transaction notifications">
+          {transactionToasts.map(({ operationId, notification }) => (
+            <Toast
+              key={operationId}
+              notification={notification}
+              global
+              onClose={() => {
+                setTransactionToasts((current) =>
+                  current.filter((item) => item.operationId !== operationId),
+                )
+              }}
+            />
+          ))}
+        </div>
+      )}
     >
 
       {page === 'dashboard' && (
