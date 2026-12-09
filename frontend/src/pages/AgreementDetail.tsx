@@ -225,6 +225,7 @@ function AgreementDetail({
                       <MilestoneApproval
                         agreementId={agreement.id}
                         milestoneId={milestone.id}
+                        amountEth={milestone.amountEth}
                         onNotify={(type, message) => {
                           setToast({ type, message })
                         }}
@@ -244,6 +245,7 @@ function AgreementDetail({
                     <DisputeResolution
                       agreementId={agreement.id}
                       milestoneId={milestone.id}
+                      amountEth={milestone.amountEth}
                       onNotify={(type, message) => {
                         setToast({ type, message })
                       }}

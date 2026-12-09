@@ -26,7 +26,7 @@
   height: 100svh;
   padding: var(--space-6) var(--space-4);
   overflow-y: auto;
-  border-inline-end: 1px solid var(--color-border);
+  border-inline-end: var(--border-width-divider) solid var(--color-border);
   background: var(--color-surface);
 }
 
@@ -93,7 +93,7 @@
   gap: var(--space-2);
   margin-top: auto;
   padding: var(--space-3);
-  border: 1px solid var(--color-border);
+  border: var(--border-width-standard) solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-canvas);
   font-size: var(--text-sm);
@@ -122,7 +122,7 @@
   gap: var(--space-3) var(--space-6);
   min-height: 80px;
   padding: var(--space-3) var(--layout-gutter);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: var(--border-width-divider) solid var(--color-border);
   background: var(--color-surface);
 }
 
@@ -161,7 +161,7 @@
   gap: var(--space-1);
   min-height: var(--control-height);
   padding-inline: var(--space-2) var(--space-1);
-  border: 1px solid var(--color-border);
+  border: var(--border-width-control) solid var(--color-control-border);
   border-radius: var(--radius-control);
   background: var(--color-canvas);
 }
@@ -228,7 +228,7 @@
     height: auto;
     padding: var(--space-3) var(--layout-gutter);
     border-inline-end: 0;
-    border-bottom: 1px solid var(--color-border);
+    border-bottom: var(--border-width-divider) solid var(--color-border);
     overflow: visible;
   }
 

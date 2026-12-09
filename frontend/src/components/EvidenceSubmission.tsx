@@ -6,8 +6,7 @@ import Toast, { type ToastType } from './Toast'
 import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 import { getIpfsGatewayUrl } from '../utils/ipfsGateway'
-
-
+import DashboardIcon from './DashboardIcon'
 
 const ALLOWED_MIME_TYPES = new Set([
   'text/plain',
@@ -236,148 +235,155 @@ async function handleUpload() {
     }
   }
 
+  const panelTitleId = `evidence-panel-${agreementId}-${milestoneId}`
+  const fileInputId = `evidence-file-${agreementId}-${milestoneId}`
+  const fileHelpId = `${fileInputId}-help`
+  const cidInputId = `evidence-cid-${agreementId}-${milestoneId}`
+
   return (
-    <div className="panel form-panel">
-      <h4>Submit Milestone Evidence</h4>
+    <section className="panel form-panel action-panel evidence-action-panel" aria-labelledby={panelTitleId}>
+      <header className="action-panel-heading">
+        <div className="action-panel-title">
+          <span className="action-icon" aria-hidden="true"><DashboardIcon name="deposited" /></span>
+          <h4 id={panelTitleId}>Submit Milestone Evidence</h4>
+        </div>
+        <p className="field-hint">Freelancer only. Submit or update an Evidence CID.</p>
+      </header>
 
-      <p className="field-hint">
-        Freelancer only. Submit or update an Evidence CID.
-      </p>
+      <section className="action-step" aria-labelledby={`${fileInputId}-step`}>
+        <div className="action-step-heading">
+          <span className="action-step-number" aria-hidden="true">01</span>
+          <div>
+            <h5 id={`${fileInputId}-step`}>Upload to IPFS</h5>
+            <p className="field-hint">Uploading a file gives you a CID; it does not submit evidence to the Smart Contract.</p>
+          </div>
+        </div>
 
-    <div className="evidence-upload">
-      <label
-        htmlFor={`evidence-file-${agreementId}-${milestoneId}`}
-      >
-        Select Evidence File
-      </label>
+        <div className="evidence-upload">
+          <div className="evidence-file-selection">
+            <label htmlFor={fileInputId}>Select Evidence File</label>
+            <input
+              ref={fileInputRef}
+              id={fileInputId}
+              type="file"
+              accept=".txt,.pdf,.png,.jpg,.jpeg,.json,.zip"
+              disabled={isUploading || busy}
+              aria-describedby={fileHelpId}
+              onChange={(event) => {
+                if (uploadRequestRef.current || isBusy()) return
 
-      <input
-        ref={fileInputRef}
-        id={`evidence-file-${agreementId}-${milestoneId}`}
-        type="file"
-        accept=".txt,.pdf,.png,.jpg,.jpeg,.json,.zip"
-        disabled={isUploading || busy}
-        onChange={(event) => {
-          if (uploadRequestRef.current || isBusy()) return
+                const file = event.target.files?.[0] ?? null
+                setCid('')
+                setTransactionHash('')
+                setToast(null)
 
-          const file = event.target.files?.[0] ?? null
-          setCid('')
-          setTransactionHash('')
-          setToast(null)
+                if (file && file.size > 10 * 1024 * 1024) {
+                  setSelectedFile(null)
+                  setMessage('File must not exceed 10 MB.')
+                  event.target.value = ''
+                  return
+                }
+                if (file && !ALLOWED_MIME_TYPES.has(file.type)) {
+                  setSelectedFile(null)
+                  setMessage('Unsupported file type. Use TXT, PDF, PNG, JPG, JSON, or ZIP.')
+                  event.target.value = ''
+                  return
+                }
 
-          if (file && file.size > 10 * 1024 * 1024) {
-            setSelectedFile(null)
-            setMessage('File must not exceed 10 MB.')
-            event.target.value = ''
-            return
-          }
-          if (file && !ALLOWED_MIME_TYPES.has(file.type)) {
-            setSelectedFile(null)
-            setMessage('Unsupported file type. Use TXT, PDF, PNG, JPG, JSON, or ZIP.')
-            event.target.value = ''
-            return
-          }
+                setSelectedFile(file)
+                setMessage('')
+              }}
+            />
+            {selectedFile && (
+              <p className="evidence-file-info">
+                Selected file: {selectedFile.name} ({(selectedFile.size / 1024).toFixed(1)} KB)
+              </p>
+            )}
+            <p id={fileHelpId} className="field-hint">Max 10 MiB. Allowed: TXT, PDF, PNG, JPG, JSON, ZIP. MetaMask signature required.</p>
+          </div>
 
-          setSelectedFile(file)
-          setMessage('')
-        }}
-      />
+          <div className="evidence-upload-actions">
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={handleUpload}
+              disabled={!selectedFile || isUploading || busy}
+            >
+              {isUploading ? 'Uploading to IPFS...' : 'Upload to IPFS'}
+            </button>
+            {isUploading && (
+              <button type="button" className="button button-outline" onClick={cancelUpload}>
+                Cancel Upload
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
 
-      {selectedFile && (
-        <p className="field-hint">
-          Selected file: {selectedFile.name}
-          {' '}({(selectedFile.size / 1024).toFixed(1)} KB)
-        </p>
-      )}
+      <section className="action-step" aria-labelledby={`${cidInputId}-step`}>
+        <div className="action-step-heading">
+          <span className="action-step-number" aria-hidden="true">02</span>
+          <div>
+            <h5 id={`${cidInputId}-step`}>Submit Evidence On-Chain</h5>
+            <p className="field-hint">Use the uploaded CID or enter one manually, then submit it as a separate transaction.</p>
+          </div>
+        </div>
 
-      <button
-        type="button"
-        className="button button-secondary"
-        onClick={handleUpload}
-        disabled={!selectedFile || isUploading || busy}
-      >
-        {isUploading ? 'Uploading to IPFS...' : 'Upload to IPFS'}
-      </button>
+        <div className="action-field">
+          <label htmlFor={cidInputId}>Evidence CID</label>
+          <input
+            id={cidInputId}
+            type="text"
+            value={cid}
+            onChange={(event) => {
+              if (uploadRequestRef.current || isBusy()) return
 
-      {isUploading && (
-        <button type="button" onClick={cancelUpload}>
-          Cancel Upload
-        </button>
-      )}
-
-      <p className="field-hint">
-        Max 10 MiB. Allowed: TXT, PDF, PNG, JPG, JSON, ZIP. MetaMask signature required.
-      </p>
-    </div>
-
-      <label htmlFor={`evidence-cid-${agreementId}-${milestoneId}`}>
-        Evidence CID
-      </label>
-
-      <input
-        id={`evidence-cid-${agreementId}-${milestoneId}`}
-        type="text"
-        value={cid}
-        onChange={(e) => {
-          if (uploadRequestRef.current || isBusy()) return
-
-          setCid(e.target.value)
-          setSelectedFile(null)
-          if (fileInputRef.current) fileInputRef.current.value = ''
-          setMessage('')
-          setTransactionHash('')
-          setToast(null)
-        }}
-        placeholder="Enter IPFS CID or local test CID"
-        disabled={isUploading || busy}
-      />
-
-      <p className="field-hint">
-        {cidBytes} / 128 UTF-8 bytes
-      </p>
-
-      {gatewayUrl && (
-        <p style={{ marginTop: 10, marginBottom: 10 }}>
-          <a
-            href={gatewayUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+              setCid(event.target.value)
+              setSelectedFile(null)
+              if (fileInputRef.current) fileInputRef.current.value = ''
+              setMessage('')
+              setTransactionHash('')
+              setToast(null)
+            }}
+            placeholder="Enter IPFS CID or local test CID"
+            disabled={isUploading || busy}
+            aria-invalid={Boolean(cid) && !validCid}
+            aria-describedby={`${cidInputId}-count ${cidInputId}-error`}
+          />
+          <p id={`${cidInputId}-count`} className="field-hint">{cidBytes} / 128 UTF-8 bytes</p>
+          <p
+            id={`${cidInputId}-error`}
+            className="action-field-error"
+            role={cid && !validCid ? 'alert' : undefined}
           >
-            View Evidence on IPFS
-          </a>
-        </p>
-      )}
+            {cid && !validCid ? 'Evidence CID must be 1 to 128 UTF-8 bytes.' : ''}
+          </p>
+        </div>
 
-      <button
-        type="button"
-        className="button button-primary"
-        onClick={handleSubmit}
-        disabled={busy || isUploading || !validCid}
-      >
-        {isSubmitting
-          ? 'Submitting Evidence...'
-          : 'Submit Evidence On-Chain'}
-      </button>
+        {gatewayUrl && (
+          <p className="evidence-gateway-link">
+            <a href={gatewayUrl} target="_blank" rel="noopener noreferrer">View Evidence on IPFS</a>
+          </p>
+        )}
 
-      {message && (
-        <p role="status" style={{ overflowWrap: 'anywhere' }}>
-          {message}
-        </p>
-      )}
+        <button
+          type="button"
+          className="button button-primary action-submit-button"
+          onClick={handleSubmit}
+          disabled={busy || isUploading || !validCid}
+        >
+          {isSubmitting ? 'Submitting Evidence...' : 'Submit Evidence On-Chain'}
+        </button>
+      </section>
 
+      {message && <p className="action-status" role="status">{message}</p>}
       {transactionHash && (
-        <p style={{ overflowWrap: 'anywhere', fontSize: 12 }}>
-          <strong>Transaction Hash:</strong>{' '}
-          {transactionHash}
+        <p className="action-transaction-hash">
+          <strong>Transaction Hash:</strong> <code>{transactionHash}</code>
         </p>
       )}
-      {toast && (
-        <Toast
-          notification={toast}
-          onClose={() => setToast(null)}
-        />
-      )}
-    </div>
+      {toast && <Toast notification={toast} onClose={() => setToast(null)} />}
+    </section>
   )
 }
 

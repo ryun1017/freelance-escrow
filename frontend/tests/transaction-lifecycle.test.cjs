@@ -24,7 +24,7 @@ test('Transaction lifecycle with real escrow forms and mocked wallet and RPC', {
       },
     }],
   })
-  assert.equal(cases.length, 33)
+  assert.equal(cases.length, 55)
   for (const item of cases) {
     await t.test(item.name, () => assert.equal(item.pass, true, item.error))
   }

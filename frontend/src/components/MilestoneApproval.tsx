@@ -4,16 +4,19 @@ import { approveEscrowMilestone } from '../contracts/escrowWrite'
 import type { ToastType } from './Toast'
 import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
+import DashboardIcon from './DashboardIcon'
 
 interface MilestoneApprovalProps {
   agreementId: number
   milestoneId: number
+  amountEth: string
   onNotify: (type: ToastType, message: string) => void
 }
 
 function MilestoneApproval({
   agreementId,
   milestoneId,
+  amountEth,
   onNotify,
 }: MilestoneApprovalProps) {
   const { busy, isSubmitting: isApproving, start } = useEscrowTransaction('Approve milestone', agreementId, milestoneId)
@@ -53,39 +56,44 @@ function MilestoneApproval({
     }
   }
 
-  return (
-    <div className="panel form-panel">
-      <h4>Approve Milestone & Release Payment</h4>
+  const titleId = `approval-panel-${agreementId}-${milestoneId}`
 
-      <p className="field-hint">
-        Client only. Approving this milestone releases
-        its escrowed ETH to the Freelancer.
-      </p>
+  return (
+    <section className="panel form-panel action-panel approval-action-panel" aria-labelledby={titleId}>
+      <header className="action-panel-heading">
+        <div className="action-panel-title">
+          <span className="action-icon action-icon-success" aria-hidden="true"><DashboardIcon name="released" /></span>
+          <h4 id={titleId}>Approve Milestone & Release Payment</h4>
+        </div>
+        <p className="field-hint">Client only. Approving releases this milestone's escrowed payment.</p>
+      </header>
+
+      <div className="action-amount-card">
+        <span>Milestone payment</span>
+        <strong>{amountEth} ETH</strong>
+      </div>
+
+      <div className="action-recipient">
+        <span>Payment recipient</span>
+        <strong>Freelancer</strong>
+      </div>
 
       <button
         type="button"
-        className="button button-primary"
+        className="button button-success action-submit-button"
         onClick={handleApprove}
         disabled={busy}
       >
-        {isApproving
-          ? 'Processing Payment...'
-          : 'Approve & Pay On-Chain'}
+        {isApproving ? 'Processing Payment...' : 'Approve & Pay On-Chain'}
       </button>
 
-      {message && (
-        <p role="status" style={{ overflowWrap: 'anywhere' }}>
-          {message}
-        </p>
-      )}
-
+      {message && <p className="action-status" role="status">{message}</p>}
       {transactionHash && (
-        <p style={{ overflowWrap: 'anywhere', fontSize: 12 }}>
-          <strong>Transaction Hash:</strong>{' '}
-          {transactionHash}
+        <p className="action-transaction-hash">
+          <strong>Transaction Hash:</strong> <code>{transactionHash}</code>
         </p>
       )}
-    </div>
+    </section>
   )
 }
 

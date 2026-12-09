@@ -1,8 +1,8 @@
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import AppShell, { type AppPage } from './components/AppShell'
 import Dashboard from './components/Dashboard'
-import CreateAgreement from './pages/CreateAgreement'
+import CreateAgreement, { type CreateAgreementDraft } from './pages/CreateAgreement'
 import AgreementDetail from './pages/AgreementDetail'
 import type { Agreement } from './data/mockAgreements'
 import { fetchDashboardAgreements } from './contracts/escrowAdapter'
@@ -10,9 +10,23 @@ import { ESCROW_CHAIN_ID } from './contracts/escrowConfig'
 import { useWallet } from './hooks/useWallet'
 import { EscrowTransactionsContext, useAppTransactions } from './hooks/useEscrowTransaction'
 import type { TransactionScope } from './contracts/escrowTransactions'
+import {
+  shouldClearConfirmedCreateAgreementDraft,
+  type CreateAgreementDraftIdentity,
+  type WalletContextIdentity,
+} from './utils/createAgreementDraftIdentity'
+
+interface StoredCreateAgreementDraft {
+  draft: CreateAgreementDraft
+  identity: CreateAgreementDraftIdentity
+}
 
 function App() {
   const { account, chainId, loading, error, connectWallet } = useWallet()
+  const currentWalletContext = useRef<WalletContextIdentity>({ account, chainId })
+  useLayoutEffect(() => {
+    currentWalletContext.current = { account, chainId }
+  }, [account, chainId])
   const isWalletConnected = account !== null
 
   const isCorrectNetwork =
@@ -25,8 +39,51 @@ function App() {
       : null
 
   const [page, setPage] = useState<AppPage>('dashboard')
+  const [createDraft, setCreateDraft] = useState<StoredCreateAgreementDraft | null>(null)
+  const [createDraftRevision, setCreateDraftRevision] = useState(0)
+  const createDraftRef = useRef<StoredCreateAgreementDraft | null>(null)
+  const createDraftRevisionRef = useRef(0)
+  const submittedCreateDraft = useRef<CreateAgreementDraftIdentity | null>(null)
+
+  const updateCreateDraft = useCallback((
+    draft: CreateAgreementDraft | null,
+    draftAccount: string | null,
+    draftChainId: number | null,
+  ) => {
+    const revision = createDraftRevisionRef.current + 1
+    createDraftRevisionRef.current = revision
+    setCreateDraftRevision(revision)
+    let next: StoredCreateAgreementDraft | null = null
+    if (draft) {
+      if (draftAccount === null || draftChainId === null) {
+        throw new Error('Cannot save a Create Agreement draft without its wallet context.')
+      }
+      next = {
+          draft,
+          identity: {
+            revision,
+            account: draftAccount.toLowerCase(),
+            chainId: draftChainId,
+          },
+        }
+    }
+    createDraftRef.current = next
+    setCreateDraft(next)
+    return revision
+  }, [])
+
+  const registerCreateSubmission = useCallback((identity: CreateAgreementDraftIdentity) => {
+    submittedCreateDraft.current = { ...identity }
+  }, [])
 
   function navigate(nextPage: 'dashboard' | 'create') {
+    if (page === 'create' && nextPage === 'dashboard' && createDraft) {
+      const shouldLeave = window.confirm(
+        'You have an unsent agreement draft. Leaving will keep it in this tab for this session. Any transaction already submitted will continue in the background.',
+      )
+      if (!shouldLeave) return
+    }
+
     if (nextPage === 'dashboard' || isCorrectNetwork) setPage(nextPage)
   }
 
@@ -44,10 +101,36 @@ function App() {
     setRefreshCount((count) => count + 1)
   }, [])
 
-  const notifyChainUpdated = useCallback(({ agreementId }: TransactionScope) => {
+  const notifyChainUpdated = useCallback((scope: TransactionScope) => {
     invalidateDashboard()
+    if (scope.operation === 'Create agreement') {
+      const submission = submittedCreateDraft.current
+      if (
+        submission &&
+        submission.account === scope.account.toLowerCase() &&
+        submission.chainId === scope.chainId
+      ) {
+        submittedCreateDraft.current = null
+        if (shouldClearConfirmedCreateAgreementDraft(
+          submission,
+          createDraftRef.current?.identity ?? null,
+          currentWalletContext.current,
+          scope,
+        )) {
+          const revision = createDraftRevisionRef.current + 1
+          createDraftRevisionRef.current = revision
+          setCreateDraftRevision(revision)
+          createDraftRef.current = null
+          setCreateDraft(null)
+        }
+      }
+    }
+    const agreementId = scope.agreementId
     if (agreementId !== undefined) {
-      setDetailVersions((versions) => ({ ...versions, [agreementId]: (versions[agreementId] ?? 0) + 1 }))
+      setDetailVersions((versions) => ({
+        ...versions,
+        [agreementId]: (versions[agreementId] ?? 0) + 1,
+      }))
     }
   }, [invalidateDashboard])
   const transactions = useAppTransactions(notifyChainUpdated, invalidateDashboard)
@@ -152,7 +235,16 @@ function App() {
       <EscrowTransactionsContext value={{ ...transactions, account, chainId }}>
         {page === 'create' && (
           isCorrectNetwork ? (
-            <CreateAgreement key={account} clientAddress={account} />
+            <CreateAgreement
+              key={account}
+              clientAddress={account}
+              chainId={chainId}
+              networkName={networkName}
+              draft={createDraft?.draft ?? null}
+              draftRevision={createDraftRevision}
+              onDraftChange={updateCreateDraft}
+              onCreateSubmissionStart={registerCreateSubmission}
+            />
           ) : (
             <p className="notice notice-warning" role="alert">
               Security Mode: Connect MetaMask to Hardhat Local (31337)

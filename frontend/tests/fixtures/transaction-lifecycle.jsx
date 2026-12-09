@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { formatEther, TransactionReceiptNotFoundError } from 'viem'
 import '../../src/index.css'
 import App from '../../src/App'
+import { shouldClearConfirmedCreateAgreementDraft } from '../../src/utils/createAgreementDraftIdentity'
 import { setTransactionRpc } from './transaction-rpc'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -54,7 +55,16 @@ async function runScenario({ name, run, viewportWidth }) {
   const container = page.createElement('div')
   page.body.append(container)
   const root = createRoot(container)
-  const state = { account: client, chain: local, agreementState: 0, milestone: 0, deposited: 2n * 10n ** 18n, released: 0n, refunded: 0n }
+  const state = {
+    account: client, chain: local, agreementState: 0, milestone: 0,
+    deposited: 2n * 10n ** 18n, released: 0n, refunded: 0n,
+    confirmResult: true, confirmMessages: [],
+  }
+  const originalConfirm = window.confirm
+  window.confirm = (message) => {
+    state.confirmMessages.push(message)
+    return state.confirmResult
+  }
   const currentMilestoneStates = () => state.milestones ?? [state.milestone]
   const listeners = new Map()
   const sends = []
@@ -112,7 +122,8 @@ async function runScenario({ name, run, viewportWidth }) {
         totalDepositedEth: formatEther(state.deposited), totalReleasedEth: formatEther(state.released),
         totalRefundedEth: formatEther(state.refunded),
         milestones: currentMilestoneStates().map((status, id) => ({
-          id, title: state.milestoneTitle ?? `Milestone ${id + 1}`, amountEth: '1', evidenceCID: state.evidence?.[id] ?? '',
+          id, title: state.milestoneTitle ?? `Milestone ${id + 1}`,
+          amountEth: state.milestoneAmounts?.[id] ?? '1', evidenceCID: state.evidence?.[id] ?? '',
           disputeReason: state.disputeReasons?.[id] ?? '', status: milestoneStates[status],
         })),
       }
@@ -216,6 +227,7 @@ async function runScenario({ name, run, viewportWidth }) {
   } finally {
     await update(() => root.unmount())
     delete window.ethereum
+    window.confirm = originalConfirm
     container.remove()
     frame?.remove()
   }
@@ -318,6 +330,150 @@ scenario('disputed agreement: eligible milestone actions, dispute refund status 
   check(progress?.value === 1 && progress.max === 4, 'Milestones Settled changed after a dispute refund')
   check(cards()[0].querySelector('.escrow-balance-track')?.getAttribute('aria-label') === 'Locked 3 ETH, Released 0 ETH, Refunded 1 ETH',
     'Dashboard dispute refund balances changed')
+})
+
+scenario('evidence: IPFS upload and on-chain submission remain separate with manual CID validation', async (f) => {
+  const validCid = 'bafybeihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku'
+  await f.start(operations[1])
+  const panel = f.container.querySelector('.evidence-action-panel')
+  const fileInput = panel.querySelector('input[type="file"]')
+  const cidInput = panel.querySelector('#evidence-cid-1-0')
+  check(panel.querySelectorAll('.action-step').length === 2 &&
+    panel.querySelectorAll('.action-step-heading h5')[0].textContent === 'Upload to IPFS' &&
+    panel.querySelectorAll('.action-step-heading h5')[1].textContent === 'Submit Evidence On-Chain',
+    'Evidence upload and on-chain submission do not have separate steps')
+  check(fileInput.labels[0]?.textContent === 'Select Evidence File' &&
+    fileInput.accept === '.txt,.pdf,.png,.jpg,.jpeg,.json,.zip' &&
+    fileInput.getAttribute('aria-describedby') === 'evidence-file-1-0-help' &&
+    panel.textContent.includes('Max 10 MiB') &&
+    panel.textContent.includes('does not submit evidence to the Smart Contract'),
+    'Evidence file restrictions or upload/submission guidance changed')
+  check(cidInput.labels[0]?.textContent === 'Evidence CID',
+    'Evidence CID input is no longer labelled')
+  check(f.sends.length === 0, 'Opening evidence actions submitted a transaction')
+
+  await f.update(() => f.input('#evidence-cid-1-0', 'x'.repeat(129)))
+  check(cidInput.getAttribute('aria-invalid') === 'true' &&
+    panel.querySelector('#evidence-cid-1-0-error').textContent.includes('128 UTF-8 bytes') &&
+    f.button('Submit Evidence On-Chain').disabled,
+    'Overlong manual CID did not receive validation feedback')
+  await f.update(() => f.input('#evidence-cid-1-0', validCid))
+  check(!f.button('Submit Evidence On-Chain').disabled &&
+    panel.querySelector('.evidence-gateway-link a')?.href === `https://gateway.pinata.cloud/ipfs/${validCid}`,
+    'A valid manually entered CID did not produce its safe evidence link')
+
+  await f.update(() => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['fixture'], 'proof.txt', { type: 'text/plain' }))
+    fileInput.files = transfer.files
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  check(panel.textContent.includes('Selected file: proof.txt') &&
+    panel.querySelector('#evidence-cid-1-0').value === '' &&
+    f.button('Upload to IPFS').disabled === false,
+    'File selection did not display its information or clear the previous CID')
+  await f.click('Upload to IPFS')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  check(panel.textContent.includes('IPFS upload failed: External fetch was not mocked') &&
+    f.sends.length === 0,
+    'Upload failure was hidden or automatically submitted evidence on-chain')
+})
+
+scenario('approval: presents the exact milestone amount and Freelancer recipient', async (f) => {
+  f.state.milestoneAmounts = ['0.000000000000000001']
+  await f.start(operations[2])
+  const panel = f.container.querySelector('.approval-action-panel')
+  check(panel.textContent.includes('0.000000000000000001 ETH') &&
+    panel.textContent.includes('Payment recipientFreelancer') &&
+    panel.querySelector('.button-success')?.textContent === 'Approve & Pay On-Chain',
+    'Approval omitted the exact amount, recipient role or success action styling')
+  check(f.sends.length === 0 && !f.button('Approve & Pay On-Chain').disabled,
+    'Approval presentation changed the existing eligible action')
+})
+
+scenario('dispute: preserves the 500 UTF-8 byte limit with visible field feedback', async (f) => {
+  await f.start(operations[2])
+  const panel = f.container.querySelector('.dispute-action-panel')
+  const reason = panel.querySelector('textarea')
+  check(reason.labels[0]?.textContent === 'Dispute Reason' &&
+    panel.querySelector('.button-warning')?.textContent === 'Raise Dispute On-Chain' &&
+    f.button('Raise Dispute On-Chain').disabled,
+    'Dispute action lacks its associated label, warning style or initial disabled state')
+
+  await f.update(() => f.input('#dispute-reason-1-0', 'é'.repeat(251)))
+  check(reason.getAttribute('aria-invalid') === 'true' &&
+    panel.querySelector('#dispute-reason-1-0-count').textContent === '502 / 500 UTF-8 bytes' &&
+    panel.querySelector('#dispute-reason-1-0-error').textContent.includes('500 UTF-8 bytes') &&
+    f.button('Raise Dispute On-Chain').disabled,
+    'Dispute reason exceeded its UTF-8 byte limit without feedback')
+
+  await f.update(() => f.input('#dispute-reason-1-0', 'é'.repeat(250)))
+  check(reason.getAttribute('aria-invalid') === 'false' &&
+    panel.querySelector('#dispute-reason-1-0-count').textContent === '500 / 500 UTF-8 bytes' &&
+    !f.button('Raise Dispute On-Chain').disabled &&
+    f.sends.length === 0,
+    'A valid 500-byte reason was rejected or submitted before explicit action')
+})
+
+scenario('resolution: Pay Freelancer releases and Refund Client returns the exact disputed amount', async (f) => {
+  f.state.milestones = [3]
+  f.state.milestoneAmounts = ['0.000000000000000007']
+  await f.mount(arbiter)
+  await f.click('View Details')
+  const panel = f.container.querySelector('.resolution-action-panel')
+  const options = panel.querySelectorAll('.resolution-option')
+  check(options.length === 2 &&
+    options[0].textContent.includes('Pay Freelancer') &&
+    options[0].textContent.includes('Release the disputed milestone funds to the Freelancer.') &&
+    options[1].textContent.includes('Refund Client') &&
+    options[1].textContent.includes('Return the disputed milestone funds to the Client.') &&
+    [...panel.querySelectorAll('.action-amount-card strong')].every((amount) =>
+      amount.textContent === '0.000000000000000007 ETH'),
+    'Resolution choices do not clearly distinguish recipients or exact amounts')
+
+  for (const [choice, releasesToFreelancer] of [['Pay Freelancer', true], ['Refund Client', false]]) {
+    await f.click(choice)
+    check(panel.textContent.includes(`Selected Resolution: ${choice}`) &&
+      panel.textContent.includes(releasesToFreelancer
+        ? 'The disputed payment will be released to the Freelancer.'
+        : 'The disputed payment will be returned to the Client.'),
+      `${choice} selection showed the wrong recipient consequence`)
+    await f.click('Confirm Resolution On-Chain')
+    check(f.simulations.at(-1)?.functionName === 'resolveDispute' &&
+      f.simulations.at(-1)?.args[2] === releasesToFreelancer,
+      `${choice} mapped to the wrong Smart Contract boolean`)
+    await act(async () => {
+      f.sends.at(-1).reject(new Error('Mock resolution rejection'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    check(!f.pending(), `${choice} mock transaction did not release the shared lock`)
+    if (choice === 'Pay Freelancer') await f.click('Cancel')
+  }
+})
+
+scenario('cancellation: shows verified refundable escrow and remains limited to eligible agreements', async (f) => {
+  f.state.deposited = 1250000000000000001n
+  f.state.milestones = [0, 0]
+  await f.mount(client)
+  await f.click('View Details')
+  const panel = f.container.querySelector('.cancellation-action-panel')
+  check(panel && panel.textContent.includes('Refundable escrow1.250000000000000001 ETH') &&
+    panel.textContent.includes('Once confirmed, cancellation is irreversible.') &&
+    f.button('Cancel Agreement').classList.contains('button-danger-outline'),
+    'Cancellation omitted its verified refund amount, irreversible consequence or destructive styling')
+  await f.click('Cancel Agreement')
+  check(panel.querySelector('.notice-warning')?.textContent.includes('irreversibly cancel') &&
+    f.button('Confirm Cancellation On-Chain').classList.contains('button-danger') &&
+    f.button('Keep Agreement'),
+    'Existing cancellation confirmation was not preserved or clearly styled')
+  await f.click('Keep Agreement')
+  check(!panel.querySelector('.cancellation-confirmation'), 'Keep Agreement did not dismiss the existing confirmation')
+
+  await f.click('Back to Dashboard')
+  f.state.milestones = [0, 1]
+  await f.click('View Details')
+  check(!f.container.querySelector('.cancellation-action-panel'),
+    'Cancellation became available when a milestone was not PENDING')
 })
 
 scenario('different writes started in the same tick share one synchronous lock', async (f) => {
@@ -494,7 +650,337 @@ scenario('UI-24: mined different Create Agreement replacement updates the Dashbo
   await f.click('Dashboard')
   check([...f.container.querySelectorAll('article h3')].some((heading) => heading.textContent === 'Agreement 4'),
     'The replacement-created agreement was missing without a manual refresh')
+  await f.click('Create Agreement')
+  check(f.container.querySelector('#create-project-title').value === 'Test escrow' &&
+    f.container.querySelector('#create-milestone-title-1').value === 'Proof',
+    'Replacement navigation lost the in-memory Create Agreement draft')
 })
+
+scenario('create: validation reports byte, address, participant and ETH errors without previewing', async (f) => {
+  await f.mount(client)
+  await f.click('Create Agreement')
+  await f.click('Preview Agreement')
+  check(f.container.querySelector('#create-project-title').getAttribute('aria-invalid') === 'true' &&
+    f.text().includes('Please enter a project title.'), 'Missing project title did not receive field feedback')
+
+  await f.update(() => {
+    f.input('#create-project-title', 'é'.repeat(61))
+    f.input('#create-freelancer', freelancer)
+    f.input('#create-arbiter', arbiter)
+    f.input('#create-milestone-title-1', 'Delivery')
+    f.input('#create-milestone-amount-1', '1')
+  })
+  await f.click('Preview Agreement')
+  check(f.text().includes('Project title must be 120 bytes or less.') &&
+    f.container.querySelector('#create-project-title').getAttribute('aria-invalid') === 'true',
+    'Project title byte limit was not enforced')
+
+  await f.update(() => f.input('#create-project-title', 'Valid title'))
+  await f.update(() => f.input('#create-freelancer', 'not-an-address'))
+  await f.click('Preview Agreement')
+  check(f.container.querySelector('#create-freelancer').getAttribute('aria-invalid') === 'true' &&
+    f.text().includes('Please enter valid Ethereum wallet addresses.'),
+    'Invalid participant address did not receive field feedback')
+
+  await f.update(() => f.input('#create-freelancer', '0x0000000000000000000000000000000000000000'))
+  await f.click('Preview Agreement')
+  check(f.text().includes('Zero wallet addresses are not allowed.') &&
+    f.container.querySelector('#create-freelancer').getAttribute('aria-invalid') === 'true',
+    'Zero participant address was accepted')
+
+  await f.update(() => f.input('#create-freelancer', client))
+  await f.click('Preview Agreement')
+  check(f.text().includes('Client, Freelancer and Arbiter must have different wallet addresses.') &&
+    f.container.querySelector('#create-client-error').textContent.includes('must have different'),
+    'Duplicate participant constraint was not reported')
+
+  await f.update(() => {
+    f.input('#create-freelancer', freelancer)
+    f.input('#create-project-title', 'Valid title')
+    f.input('#create-milestone-title-1', 'é'.repeat(51))
+  })
+  await f.click('Preview Agreement')
+  check(f.text().includes('Milestone title must be 100 bytes or less.') &&
+    f.container.querySelector('#create-milestone-title-1').getAttribute('aria-invalid') === 'true',
+    'Milestone title byte limit was not enforced')
+
+  await f.update(() => {
+    f.input('#create-milestone-title-1', 'Delivery')
+    f.input('#create-milestone-amount-1', '1.0000000000000000001')
+  })
+  await f.click('Preview Agreement')
+  check(f.container.querySelector('#create-milestone-amount-1').getAttribute('aria-invalid') === 'true' &&
+    f.text().includes('Please enter valid milestones and positive ETH amounts.') &&
+    !f.container.querySelector('.create-preview'),
+    'Invalid ETH precision showed a valid preview')
+  check(f.sends.length === 0 && f.simulations.length === 0, 'Validation or Preview reached transaction preflight')
+})
+
+scenario('create: Escrow Summary is exact, updates live and Preview does not submit', async (f) => {
+  await f.mount(client)
+  await f.click('Create Agreement')
+  await f.update(() => {
+    f.input('#create-project-title', 'One-wei escrow')
+    f.input('#create-freelancer', freelancer)
+    f.input('#create-arbiter', arbiter)
+    f.input('#create-milestone-title-1', 'First delivery')
+    f.input('#create-milestone-amount-1', '0.000000000000000001')
+  })
+  check(f.container.querySelector('.create-total strong').textContent === '0.000000000000000001 ETH',
+    'Escrow Summary rounded a one-wei amount')
+
+  await f.click('Add milestone')
+  await f.update(() => {
+    f.input('#create-milestone-title-2', 'Final delivery')
+    f.input('#create-milestone-amount-2', '0.1')
+  })
+  check(f.container.querySelector('.create-total strong').textContent === '0.100000000000000001 ETH' &&
+    f.container.querySelectorAll('.create-breakdown li').length === 2,
+    'Escrow Summary did not recalculate exact amounts and milestone count')
+
+  const projectBefore = f.container.querySelector('#create-project-title').value
+  await f.click('Preview Agreement')
+  check(f.container.querySelector('.create-preview')?.textContent.includes('One-wei escrow') &&
+    f.container.querySelector('.create-preview').textContent.includes('0.100000000000000001 ETH') &&
+    f.container.querySelector('#create-project-title').value === projectBefore,
+    'Preview changed or omitted agreement data')
+  check(f.sends.length === 0 && f.simulations.length === 0,
+    'Preview submitted or simulated an on-chain transaction')
+
+  await f.update(() => f.input('#create-milestone-amount-2', 'invalid'))
+  check(f.container.querySelector('.create-total strong').textContent === '—' &&
+    f.container.querySelector('.create-summary .field-hint').textContent.includes('Complete every milestone amount'),
+    'Invalid amount displayed a misleading escrow total')
+  await f.click('Preview Agreement')
+  check(f.container.querySelector('#create-milestone-amount-2').getAttribute('aria-invalid') === 'true' &&
+    f.sends.length === 0 && f.simulations.length === 0,
+    'Invalid summary amount bypassed validation')
+})
+
+scenario('create: milestone add and remove preserve the one-to-twenty limit', async (f) => {
+  await f.mount(client)
+  await f.click('Create Agreement')
+  await f.update(() => f.container.querySelector('[aria-label="Remove Milestone 1"]').click())
+  check(f.container.querySelectorAll('.create-milestone').length === 1 &&
+    f.text().includes('At least one milestone is required.'),
+    'The final milestone was removed')
+  await f.click('Add milestone')
+  check(f.container.querySelectorAll('.create-milestone').length === 2, 'Add milestone did not append a row')
+  await f.update(() => f.container.querySelector('[aria-label="Remove Milestone 2"]').click())
+  check(f.container.querySelectorAll('.create-milestone').length === 1, 'Remove milestone did not remove the selected row')
+
+  for (let index = 0; index < 19; index += 1) await f.click('Add milestone')
+  check(f.container.querySelectorAll('.create-milestone').length === 20 &&
+    f.button('Add milestone').disabled &&
+    f.container.querySelector('.create-milestone-count').textContent === '20 / 20',
+    'Milestone count exceeded or did not expose the maximum')
+  await f.update(() => f.container.querySelector('[aria-label="Remove Milestone 1"]').click())
+  check(f.container.querySelectorAll('.create-milestone').length === 19 &&
+    !f.button('Add milestone').disabled,
+    'Removing a milestone did not restore one available slot')
+})
+
+scenario('create: Sidebar warns only for a draft and retains it when staying or returning', async (f) => {
+  await f.mount(client)
+  await f.click('Create Agreement')
+  await f.click('Dashboard')
+  check(f.state.confirmMessages.length === 0, 'An unchanged form triggered a navigation warning')
+
+  await f.click('Create Agreement')
+  await f.update(() => f.input('#create-project-title', 'Keep this draft'))
+  f.state.confirmResult = false
+  await f.click('Dashboard')
+  check(f.container.querySelector('h1').textContent === 'Create Agreement' &&
+    f.container.querySelector('#create-project-title').value === 'Keep this draft' &&
+    f.state.confirmMessages.length === 1,
+    'Choosing to stay did not keep the draft on Create Agreement')
+  check(f.state.confirmMessages[0].includes('unsent agreement draft') &&
+    f.state.confirmMessages[0].includes('continue in the background'),
+    'Navigation warning did not distinguish an in-flight transaction')
+
+  f.state.confirmResult = true
+  await f.click('Dashboard')
+  check(f.container.querySelector('h1').textContent === 'Dashboard', 'Confirming navigation did not leave the form')
+  await f.click('Create Agreement')
+  check(f.container.querySelector('#create-project-title').value === 'Keep this draft' &&
+    f.state.confirmMessages.length === 2,
+    'Confirmed navigation did not retain the in-memory draft or incorrectly warned on return')
+})
+
+scenario('create: rejection retains the draft and confirmed success clears it without a false warning', async (f) => {
+  await f.mount(client)
+  await f.click('Create Agreement')
+  await f.update(() => {
+    f.input('#create-project-title', 'Retryable agreement')
+    f.input('#create-freelancer', freelancer)
+    f.input('#create-arbiter', arbiter)
+    f.input('#create-milestone-title-1', 'Proof')
+    f.input('#create-milestone-amount-1', '1')
+  })
+
+  await f.click('Create On-Chain Agreement')
+  check(f.pending() && f.container.querySelector('.create-form-actions .button-primary').disabled,
+    'Create did not acquire the transaction lock')
+  await act(async () => {
+    f.sends[0].reject(Object.assign(new Error('User rejected'), { code: 4001 }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  const createButton = f.container.querySelector('.create-form-actions .button-primary')
+  check(f.toast('error') && f.container.querySelector('#create-project-title').value === 'Retryable agreement' &&
+    f.container.querySelector('#create-milestone-amount-1').value === '1' &&
+    !createButton.disabled && !f.pending() && createButton.textContent === 'Create On-Chain Agreement',
+    `Wallet rejection lost the draft or failed to release the transaction lock: pending=${f.pending()}, button=${createButton.textContent}`)
+
+  await f.click('Dashboard')
+  check(f.state.confirmMessages.length === 1, 'An unsent draft was not protected after rejection')
+  await f.click('Create Agreement')
+  check(f.container.querySelector('#create-project-title').value === 'Retryable agreement',
+    'Returning after rejection lost the draft')
+
+  await f.click('Create On-Chain Agreement')
+  await f.broadcast()
+  await f.mined('success')
+  check(f.toast('success') && f.container.querySelector('#create-project-title').value === '' &&
+    f.container.querySelector('#create-milestone-amount-1').value === '',
+    'Confirmed creation left submitted values marked as a draft')
+  await f.click('Dashboard')
+  check(f.state.confirmMessages.length === 1, 'Confirmed form data incorrectly triggered a draft warning')
+  await f.click('Create Agreement')
+  check(f.container.querySelector('#create-project-title').value === '' &&
+    f.container.querySelector('#create-milestone-title-1').value === '',
+    'A successfully submitted agreement was restored as an unsent draft')
+})
+
+scenario('create: confirmation after an account change preserves the draft and refreshes Dashboard', async (f) => {
+  await f.start(operations[0])
+  const before = f.dashboardReads()
+  await f.click('Create On-Chain Agreement')
+  await f.broadcast()
+  await f.emit('accountsChanged', [freelancer])
+  await f.mined('success')
+  check(f.dashboardReads() === before + 1, 'Confirmed creation did not refresh Dashboard after an account change')
+
+  await f.click('Dashboard')
+  check(f.state.confirmMessages.length === 1, 'Old-account confirmation cleared the current draft')
+  await f.click('Create Agreement')
+  check(f.container.querySelector('#create-project-title').value === 'Test escrow' &&
+    f.container.querySelector('#create-milestone-title-1').value === 'Proof',
+    'Old-account confirmation discarded the preserved draft')
+})
+
+scenario('create: confirmation after a chain change preserves the draft and refreshes Dashboard', async (f) => {
+  await f.start(operations[0])
+  const before = f.dashboardReads()
+  await f.click('Create On-Chain Agreement')
+  await f.broadcast()
+  await f.emit('chainChanged', '0x1')
+  await f.mined('success')
+  check(f.dashboardReads() === before + 1, 'Confirmed creation did not refresh Dashboard after a chain change')
+
+  await f.update(() => { f.state.chain = local })
+  await f.emit('chainChanged', local)
+  check(f.container.querySelector('#create-project-title').value === 'Test escrow' &&
+    f.container.querySelector('#create-milestone-title-1').value === 'Proof',
+    'Old-chain confirmation discarded the preserved draft')
+})
+
+scenario('create draft identity rejects newer revisions and different wallet contexts', async () => {
+  const submission = { revision: 4, account: client, chainId: 31337 }
+  const scope = { operation: 'Create agreement', account: client, chainId: 31337 }
+  const wallet = { account: client, chainId: 31337 }
+  check(shouldClearConfirmedCreateAgreementDraft(submission, submission, wallet, scope),
+    'An unchanged draft from its originating wallet was not eligible for cleanup')
+  check(!shouldClearConfirmedCreateAgreementDraft(
+    submission, { ...submission, revision: 5 }, wallet, scope,
+  ), 'A newer draft revision was eligible for cleanup')
+  check(!shouldClearConfirmedCreateAgreementDraft(
+    submission, { ...submission, revision: 5, account: freelancer }, { account: freelancer, chainId: 31337 }, scope,
+  ), 'A newer draft from another account was eligible for cleanup')
+  check(!shouldClearConfirmedCreateAgreementDraft(
+    submission, submission, { account: freelancer, chainId: 31337 }, scope,
+  ), 'An account change did not invalidate draft cleanup')
+  check(!shouldClearConfirmedCreateAgreementDraft(
+    submission, submission, { account: client, chainId: 1 }, scope,
+  ), 'A chain change did not invalidate draft cleanup')
+  check(!shouldClearConfirmedCreateAgreementDraft(
+    submission, { ...submission, chainId: 1 }, { account: client, chainId: 1 }, scope,
+  ), 'A draft from another chain was eligible for cleanup')
+  check(!shouldClearConfirmedCreateAgreementDraft(
+    submission, submission, wallet, { ...scope, operation: 'Approve milestone' },
+  ), 'A non-create operation was eligible for draft cleanup')
+})
+
+scenario('create: navigation and return during a pending transaction retain identity and clear after confirmation', async (f) => {
+  await f.start(operations[0])
+  const before = f.dashboardReads()
+  await f.click('Create On-Chain Agreement')
+  await f.broadcast()
+  await f.click('Dashboard')
+  check(f.state.confirmMessages.length === 1 && f.pending(), 'Navigation did not preserve the pending draft')
+  await f.click('Create Agreement')
+  check(f.container.querySelector('#create-project-title').value === 'Test escrow' &&
+    f.container.querySelector('#create-milestone-title-1').value === 'Proof',
+    'Returning during a pending transaction lost its draft')
+
+  await f.mined('success')
+  check(f.dashboardReads() === before + 1 &&
+    f.container.querySelector('#create-project-title').value === '' &&
+    f.container.querySelector('#create-milestone-title-1').value === '',
+  'Confirmation after navigation did not refresh Dashboard and clear the corresponding draft')
+})
+
+scenario('create: Check Receipt Again clears only the unchanged draft after a verified Speed Up', async (f) => {
+  await f.start(operations[0])
+  const before = f.dashboardReads()
+  await f.click('Create On-Chain Agreement')
+  await f.broadcast()
+  await f.update(() => f.receipts[0].reject(new Error('Receipt timeout')))
+  check(f.pending()?.includes('Receipt unavailable') && f.dashboardReads() === before,
+    'Unverified Create Agreement receipt cleared the draft or refreshed Dashboard')
+
+  const original = f.sentIdentity()
+  f.state.canonicalTransactions = [{ ...original, hash: finalHash, gasPrice: 9n }]
+  f.state.receiptRpc = {
+    async getTransactionReceipt({ hash: requested }) {
+      if (requested === hash) throw new TransactionReceiptNotFoundError({ hash: requested })
+      return {
+        transactionHash: finalHash,
+        blockNumber: 20n,
+        blockHash: f.blockHash,
+        status: 'success',
+      }
+    },
+  }
+  await f.click('Check Receipt Again')
+  check(!f.pending() && f.toast('success') && f.text().includes(finalHash) && f.sends.length === 1,
+  'Receipt recovery did not recognize the verified Speed Up')
+  check(f.dashboardReads() === before + 1 &&
+    f.container.querySelector('#create-project-title').value === '' &&
+    f.container.querySelector('#create-milestone-title-1').value === '',
+  'Verified recovery did not refresh Dashboard and clear only the submitted draft')
+})
+
+for (const [outcome, finish, shouldRemainPending] of [
+  ['reverted', (f) => f.mined('reverted'), false],
+  ['cancelled on-chain', (f) => f.replacement('cancelled', { to: client, input: '0x', value: 0n }), false],
+  ['unverified receipt', (f) => f.update(() => f.receipts[0].reject(new Error('Receipt timeout'))), true],
+]) {
+  scenario(`create: ${outcome} preserves the draft`, async (f) => {
+    await f.start(operations[0])
+    const before = f.dashboardReads()
+    await f.click('Create On-Chain Agreement')
+    await f.broadcast()
+    await finish(f)
+    check(Boolean(f.pending()) === shouldRemainPending && f.dashboardReads() === before,
+      `${outcome} changed transaction state or refreshed Dashboard unexpectedly`)
+    await f.click('Dashboard')
+    check(f.state.confirmMessages.length === 1, `${outcome} cleared the unsent draft`)
+    await f.click('Create Agreement')
+    check(f.container.querySelector('#create-project-title').value === 'Test escrow' &&
+      f.container.querySelector('#create-milestone-title-1').value === 'Proof',
+    `${outcome} discarded the draft`)
+  })
+}
 
 scenario('UI-24: Check Receipt Again refreshes Dashboard only after a different replacement is verified', async (f) => {
   await f.start(operations[2])
@@ -765,24 +1251,50 @@ for (const width of [1440, 1024, 768, 390]) {
     checkContrast('.milestone-card h4', '.milestone-card')
     checkContrast('.milestone-card a', '.milestone-card')
     checkContrast('textarea', 'textarea', '::placeholder')
+    checkContrast('.button-success', '.button-success')
+    checkContrast('.button-warning', '.button-warning')
     const milestoneList = get('.detail-work').getBoundingClientRect()
     const participants = get('.detail-participants').getBoundingClientRect()
     check(width === 1440 ? participants.left >= milestoneList.right : participants.top >= milestoneList.bottom,
       'Participants did not move between desktop and narrow layouts')
     check(get('.detail-event code').title === hash && get('.detail-dispute').textContent.includes(f.state.disputeReasons[1]),
       'Long dispute reason or transaction hash was lost')
+    const actionPanels = [...f.container.querySelectorAll('.detail-milestone-action > .action-panel')]
+    check(actionPanels.some((panel) => panel.classList.contains('approval-action-panel')) &&
+      actionPanels.some((panel) => panel.classList.contains('dispute-action-panel')),
+      'Eligible milestone action panels are missing')
+    for (const panel of actionPanels) {
+      const bounds = panel.getBoundingClientRect()
+      check(bounds.left >= milestoneList.left && bounds.right <= milestoneList.right,
+        `Action panel escaped the milestone column at ${width}px`)
+      for (const button of panel.querySelectorAll('button')) {
+        const buttonBounds = button.getBoundingClientRect()
+        check(buttonBounds.left >= bounds.left && buttonBounds.right <= bounds.right,
+          `Action button escaped its panel at ${width}px`)
+      }
+    }
     const reason = get('textarea')
     reason.focus()
     check(reason.matches(':focus-visible') && style(reason).outlineStyle === 'solid', 'Text field lacks a visible focus ring')
+    const approvalButton = f.button('Approve & Pay On-Chain')
+    approvalButton.focus()
+    check(approvalButton.matches(':focus-visible') && style(approvalButton).outlineStyle === 'solid',
+      'Approval action lacks a visible keyboard focus ring')
     checkFit('Agreement Detail')
 
     await f.click('Approve & Pay On-Chain')
     await f.broadcast()
     check(get('.transaction-banner code').textContent === hash, 'Pending hash is missing')
     checkContrast('.transaction-banner p', '.transaction-banner')
+    check(style(get('.transaction-banner')).borderTopWidth === '1px' &&
+      style(get('.transaction-banner')).borderTopColor === 'rgb(30, 64, 175)',
+    'Transaction banner lost its visible semantic border')
     checkFit('Transaction banner')
     await f.mined('reverted')
     checkContrast('.escrow-toast p', '.escrow-toast')
+    check(style(get('.escrow-toast')).borderTopWidth === '1px' &&
+      style(get('.escrow-toast')).borderTopColor === 'rgb(203, 213, 225)',
+    'Toast lost its visible shared border')
     checkFit('Error notification')
 
     await f.click('Back to Dashboard')
@@ -815,10 +1327,189 @@ for (const width of [1440, 1024, 768, 390]) {
     if (width === 390) check(page.activeElement === menu && style(nav).display === 'none', 'Mobile menu did not close and restore focus')
     const project = get('#create-project-title')
     check(project.labels[0]?.textContent === 'Project Title', 'Create field label is not associated')
+    check(get('#create-milestone-title-1').labels[0]?.textContent === 'Milestone Title' &&
+      get('#create-milestone-amount-1').labels[0]?.textContent === 'Payment Amount',
+      'Milestone inputs do not have associated labels')
+    const layoutColumns = style(get('.create-layout')).gridTemplateColumns.split(' ').length
+    check(layoutColumns === (width > 900 ? 2 : 1), 'Create form did not adapt its two-column layout')
+    check(width > 900 ? get('.create-summary').getBoundingClientRect().left >= get('.create-form-main').getBoundingClientRect().right
+      : get('.create-summary').getBoundingClientRect().top >= get('.create-form-main').getBoundingClientRect().bottom,
+      'Escrow Summary is not available in the expected responsive order')
+    check(style(get('.create-milestone-list')).rowGap === '12px' &&
+      style(get('.create-summary')).rowGap === '20px',
+    'Create milestone-list or summary gap has an invalid computed value')
+    const createContainerWidth = get('.create-agreement').getBoundingClientRect().width
+    check(style(get('.create-summary')).padding === (createContainerWidth <= 500 ? '20px' : '24px'),
+      'Escrow Summary padding is invalid for its responsive container width')
     checkContrast('.create-agreement .field-hint', '.create-agreement')
     checkContrast('#create-project-title', '#create-project-title', '::placeholder')
     checkContrast('.create-form-actions .button-primary', '.create-form-actions .button-primary')
+    project.focus()
+    check(project.matches(':focus-visible') && style(project).outlineStyle === 'solid',
+      'Create Agreement fields lack a visible focus ring')
+    await f.update(() => {
+      f.input('#create-project-title', 'Long project title '.repeat(5))
+      f.input('#create-freelancer', freelancer)
+      f.input('#create-arbiter', arbiter)
+    })
     checkFit('Create Agreement')
+  }, width)
+}
+
+for (const width of [1440, 1024, 768, 390]) {
+  scenario(`visual borders and business panel spacing remain consistent at ${width}px`, async (f) => {
+    const page = f.container.ownerDocument
+    const view = page.defaultView
+    const style = (element) => view.getComputedStyle(element)
+    const expectedActionPadding = width <= 520 ? '16px' : '20px'
+    const expectedNestedPadding = width <= 520 ? '12px' : '16px'
+    const expectBorder = (element, borderWidth, borderColor, label) => {
+      check(element, `Missing ${label}`)
+      const css = style(element)
+      check(css.borderTopWidth === borderWidth && css.borderTopColor === borderColor,
+        `${label} border is ${css.borderTopWidth} ${css.borderTopColor}`)
+    }
+    const expectControlBoundary = (element, label) => {
+      check(element, `Missing ${label}`)
+      const css = style(element)
+      const values = [luminance(css.borderTopColor), luminance(css.backgroundColor)]
+      const ratio = (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05)
+      check(css.borderTopColor === 'rgb(100, 116, 139)' && ratio >= 3,
+        `${label} boundary contrast is ${ratio.toFixed(2)}:1`)
+    }
+    const expectContained = (panel, selector) => {
+      const outer = panel.getBoundingClientRect()
+      for (const element of panel.querySelectorAll(selector)) {
+        const inner = element.getBoundingClientRect()
+        check(inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5,
+          `${selector} escaped its action panel at ${width}px`)
+      }
+    }
+    const expectActionPanel = (panel, borderColor = 'rgb(148, 163, 184)') => {
+      check(panel, 'Expected business action panel is missing')
+      const css = style(panel)
+      check(css.padding === expectedActionPadding &&
+        css.borderTopWidth === '1px' &&
+        css.borderTopColor === borderColor,
+      `Action panel spacing/border was ${css.padding}, ${css.borderTopWidth} ${css.borderTopColor}`)
+      expectContained(panel, 'input, textarea, button, .action-step, .evidence-file-selection, .resolution-option, .resolution-confirmation, .action-amount-card, .action-recipient')
+      check(page.documentElement.scrollWidth <= page.documentElement.clientWidth,
+        `Action panel caused horizontal overflow at ${width}px`)
+    }
+    const openDetail = async (account, agreementState, milestones) => {
+      if (f.container.querySelector('.agreement-detail-page')) await f.click('Back to Dashboard')
+      f.state.agreementState = agreementState
+      f.state.milestones = milestones
+      await f.emit('accountsChanged', [account])
+      await f.click('View Details')
+    }
+
+    check(style(page.documentElement).getPropertyValue('--border-width-standard').trim() === '1.5px' &&
+      style(page.documentElement).getPropertyValue('--border-width-control').trim() === '1.5px' &&
+      style(page.documentElement).getPropertyValue('--color-border').trim() === '#cbd5e1' &&
+      style(page.documentElement).getPropertyValue('--color-border-strong').trim() === '#94a3b8' &&
+      style(page.documentElement).getPropertyValue('--color-control-border').trim() === '#64748b',
+    'Shared spacing or border tokens are missing or have unexpected values')
+
+    await f.mount(client)
+    expectBorder(f.container.querySelector('.dashboard-hero'), '1px', 'rgb(165, 180, 252)', 'Dashboard hero')
+    expectBorder(f.container.querySelector('.agreement-card'), '1px', 'rgb(203, 213, 225)', 'Dashboard agreement card')
+    expectBorder(f.container.querySelector('.stat-card'), '1px', 'rgb(203, 213, 225)', 'Dashboard statistic card')
+    const walletControl = f.container.querySelector('.wallet-address-control')
+    expectBorder(walletControl, '1px', 'rgb(100, 116, 139)', 'Wallet address control')
+    expectControlBoundary(walletControl, 'Wallet address control')
+    expectControlBoundary(f.container.querySelector('.dashboard-refresh'), 'Dashboard outline button')
+
+    const appSidebar = f.container.querySelector('.app-sidebar')
+    const topbar = f.container.querySelector('.app-topbar')
+    const dividerWidth = width > 900 ? style(appSidebar).borderInlineEndWidth : style(appSidebar).borderBottomWidth
+    check(dividerWidth === '1px' && style(topbar).borderBottomWidth === '1px' &&
+      style(topbar).borderBottomColor === 'rgb(203, 213, 225)',
+    'App shell dividers lost the stronger shared border color')
+
+    await openDetail(client, 0, [0])
+    expectBorder(f.container.querySelector('.detail-hero'), '1px', 'rgb(165, 180, 252)', 'Agreement Detail hero')
+    for (const selector of ['.milestone-card', '.detail-payment', '.detail-balance', '.detail-participants', '.detail-timeline']) {
+      expectBorder(f.container.querySelector(selector), '1px', 'rgb(203, 213, 225)', selector)
+    }
+    expectBorder(f.container.querySelector('.detail-payment-locked'), '1px', 'rgb(165, 180, 252)', 'Locked payment card')
+    const cancellationPanel = f.container.querySelector('.cancellation-action-panel')
+    expectActionPanel(cancellationPanel, 'rgb(153, 27, 27)')
+    check(style(cancellationPanel).padding === expectedActionPadding,
+      'Cancellation panel spacing differs from the shared action panels')
+    expectBorder(cancellationPanel.querySelector('.action-amount-card'), '1px', 'rgb(146, 64, 14)', 'Cancellation amount card')
+
+    await openDetail(freelancer, 0, [0])
+    const evidencePanel = f.container.querySelector('.evidence-action-panel')
+    expectActionPanel(evidencePanel)
+    check(evidencePanel.querySelectorAll('.action-step').length === 2 &&
+      [...evidencePanel.querySelectorAll('.action-step')].every((step) => style(step).padding === expectedNestedPadding),
+    'Evidence steps lost their responsive internal padding')
+    expectBorder(evidencePanel.querySelector('.evidence-file-selection'), '1px', 'rgb(100, 116, 139)', 'Evidence file selection')
+    for (const input of evidencePanel.querySelectorAll('input')) {
+      check(style(input).borderTopWidth === '1px' &&
+        style(input).borderTopColor === 'rgb(100, 116, 139)',
+      'Evidence input lost its high-contrast control border')
+      expectControlBoundary(input, 'Evidence input')
+    }
+
+    await openDetail(client, 0, [1])
+    const approvalPanel = f.container.querySelector('.approval-action-panel')
+    const disputePanel = f.container.querySelector('.dispute-action-panel')
+    expectActionPanel(approvalPanel)
+    expectActionPanel(disputePanel)
+    check(style(approvalPanel.querySelector('.action-amount-card')).padding === '12px',
+      'Approval amount card has unexpected internal padding')
+    const reason = disputePanel.querySelector('textarea')
+    check(reason && style(reason).borderTopWidth === '1px' &&
+      style(reason).borderTopColor === 'rgb(100, 116, 139)',
+    'Dispute textarea lost its high-contrast control border')
+    expectControlBoundary(reason, 'Dispute textarea')
+
+    await openDetail(arbiter, 1, [3])
+    const resolutionPanel = f.container.querySelector('.resolution-action-panel')
+    expectActionPanel(resolutionPanel)
+    const options = [...resolutionPanel.querySelectorAll('.resolution-option')]
+    check(options.length === 2 &&
+      options.every((option) => style(option).padding === expectedNestedPadding) &&
+      style(options[0]).borderTopWidth === '1px' &&
+      style(options[0]).borderTopColor === 'rgb(22, 101, 52)' &&
+      style(options[1]).borderTopWidth === '1px' &&
+      style(options[1]).borderTopColor === 'rgb(146, 64, 14)',
+    'Resolution decision cards lost responsive padding or semantic borders')
+    await f.click('Pay Freelancer')
+    const confirmation = resolutionPanel.querySelector('.resolution-confirmation')
+    check(confirmation && style(confirmation).padding === expectedNestedPadding &&
+      style(confirmation).borderTopWidth === '1px' &&
+      style(confirmation).borderTopColor === 'rgb(22, 101, 52)',
+    'Resolution confirmation lost its responsive spacing or success border')
+    await f.click('Cancel')
+
+    await f.click('Back to Dashboard')
+    f.state.agreementState = 0
+    f.state.milestones = [0]
+    await f.emit('accountsChanged', [client])
+    await f.click('Create Agreement')
+    expectBorder(f.container.querySelector('.create-section'), '1px', 'rgb(203, 213, 225)', 'Create Agreement section')
+    expectBorder(f.container.querySelector('.create-summary'), '1px', 'rgb(165, 180, 252)', 'Escrow Summary')
+    expectBorder(f.container.querySelector('.create-milestone'), '1px', 'rgb(203, 213, 225)', 'Create milestone card')
+    const projectTitle = f.container.querySelector('#create-project-title')
+    check(style(projectTitle).borderTopWidth === '1px' &&
+      style(projectTitle).borderTopColor === 'rgb(100, 116, 139)',
+    'Create Agreement input lost its high-contrast control border')
+    expectControlBoundary(projectTitle, 'Create Agreement input')
+    await f.update(() => {
+      f.input('#create-project-title', 'Border check')
+      f.input('#create-freelancer', freelancer)
+      f.input('#create-arbiter', arbiter)
+      f.input('#create-milestone-title-1', 'Delivery')
+      f.input('#create-milestone-amount-1', '1')
+    })
+    await f.click('Preview Agreement')
+    expectBorder(f.container.querySelector('.create-preview'), '1px', 'rgb(203, 213, 225)', 'Agreement Preview')
+    check(page.documentElement.scrollWidth <= page.documentElement.clientWidth &&
+      f.sends.length === 0 && f.simulations.length === 0,
+    `Create Agreement preview overflowed or attempted a transaction at ${width}px`)
   }, width)
 }
 
