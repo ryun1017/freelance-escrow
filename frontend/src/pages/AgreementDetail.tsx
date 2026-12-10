@@ -44,16 +44,17 @@ function AgreementDetail({
     context: typeof context
     refreshVersion: number
     agreement: OnChainAgreementDetail | null
-    error: string
+    // null means the read succeeded; an empty string still means the read failed.
+    error: string | null
   } | null>(null)
   const currentResult = result?.context === context ? result : null
   const agreement = currentResult?.agreement ?? null
   const isCancelled = agreement?.status === 'CANCELLED'
   const loading = currentResult?.refreshVersion !== refreshVersion
-  const error = loading ? '' : currentResult?.error ?? ''
-  // Keep the last verified summary visible, but never expose write actions
-  // while the current on-chain read is pending or has failed.
-  const readOnly = loading || Boolean(error)
+  const error = loading ? null : currentResult?.error ?? null
+  // A failed read remains a failure even when Error.message is empty.
+  // Keep transaction forms mounted for receipt recovery, but block new writes.
+  const readOnly = loading || error !== null
 
   useLayoutEffect(() => {
     // Invalidate this read at commit time when the context or version changes.
@@ -63,7 +64,7 @@ function AgreementDetail({
       try {
         const data = await fetchAgreementDetail(context.agreementId)
         if (active) {
-          setResult({ context, refreshVersion, agreement: data, error: '' })
+          setResult({ context, refreshVersion, agreement: data, error: null })
         }
       } catch (err) {
         if (active) {
@@ -142,14 +143,14 @@ function AgreementDetail({
         </div>
       )}
 
-      {!loading && error && (
+      {!loading && error !== null && (
         <div className="notice notice-error detail-read-state" role="alert">
-          <strong>Blockchain error: {error}</strong>
+          <strong>Blockchain error: {error || 'Failed to load Agreement Detail.'}</strong>
           <p>Agreement actions are unavailable until current blockchain data can be verified.</p>
         </div>
       )}
 
-      {!loading && !error && !agreement && (
+      {!loading && error === null && !agreement && (
         <p className="notice notice-neutral detail-read-state" role="status">Agreement not found.</p>
       )}
 
