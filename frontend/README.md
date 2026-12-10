@@ -1,183 +1,57 @@
+# Frontend
 
-# FreelanceEscrow DApp - Frontend
+The React and TypeScript app is the browser interface for the FreelanceEscrow contracts. The repository-level [README](../README.md) is the primary guide for installing and running the full local project.
 
-A decentralized freelance payment application built with React, TypeScript, Vite, viem, MetaMask, and Solidity smart contracts.
+## Features
 
-The application supports milestone-based escrow payments and dispute resolution.
+- Connect MetaMask and view Client, Freelancer, and Arbiter Agreement and Milestone actions.
+- Create funded Agreements, submit evidence CIDs, approve milestones, raise and resolve disputes, and cancel eligible Agreements.
+- Cancellation returns the full deposited escrow and is only allowed while every Milestone is PENDING and no funds have been settled.
+- Review Agreement status, balances, event timelines, and transaction feedback.
+- Upload evidence files to IPFS through the optional Express server. A file upload only obtains a CID; submitting that CID on-chain is a separate transaction. Manual CID entry is also available.
 
-## 1. Technology Stack
+Transactions show signing, confirmation, or an unverified-receipt state. If a receipt cannot be confirmed, use **Check Receipt Again** to check the existing transaction rather than resubmitting it. Terminal transaction feedback is presented globally.
 
-- React + TypeScript
-- Vite
-- viem
-- MetaMask
-- Solidity
-- Hardhat Local Network (Chain ID: 31337)
+## Frontend Setup
 
-## 2. Implemented Features
+From `frontend/`, install the locked dependencies and start Vite:
 
-### Wallet Connection
-- Connect and reconnect MetaMask
-- Detect connected wallet and network
-- Identify Client, Freelancer, and Arbiter roles
-
-### Dashboard
-- Read agreements from the blockchain
-- Filter agreements by status
-- Display total contracts, deposits, releases, and refunds
-- Track settled milestones
-- Display cancellation and refund information
-
-### Agreement Creation
-- Create an on-chain escrow agreement
-- Configure Client, Freelancer, and Arbiter
-- Add multiple milestones
-- Validate wallet addresses, titles, and ETH amounts
-- Deposit escrow ETH using MetaMask
-
-### Milestone Management
-- Submit milestone evidence CID (Freelancer)
-- Approve milestones and release ETH (Client)
-- Raise milestone disputes (Client or Freelancer)
-
-### Dispute Resolution
-- Resolve disputes as Arbiter
-- Release escrow ETH to Freelancer
-- Refund escrow ETH to Client
-
-### Agreement Cancellation
-- Cancel eligible active agreements (Client)
-- Refund escrowed ETH to Client
-
-## 3. Prerequisites
-
-- Node.js and npm
-- MetaMask browser extension
-- A running Hardhat Local blockchain
-- The FreelanceEscrow smart contract project
-
-After PR #4 is integrated, the repository contains the frontend, Hardhat contracts, and project documentation together:
-
-```text
-freelance-escrow/
-  frontend/             React/TypeScript DApp and local upload backend
-    server/             Pinata Signed URL API
-  contracts/            Solidity, Hardhat, deployment, and tests
-  docs/                 Contract interface, ABI, address, seed data, tests
-```
-
-Until PR #4 is merged, these paths belong to separate PR branches. Do not follow the monorepo commands below on a branch that does not yet contain `contracts/`.
-
-## 4. Run the Local Blockchain
-
-Open a terminal in the repository root, then switch to `contracts/`:
-
-```powershell
-cd contracts
-npm ci
-npx hardhat node
-```
-
-Keep this terminal running.
-
-Open another terminal in `contracts/`:
-
-```powershell
-npx hardhat run scripts/deployAndSeed.ts --network localhost
-```
-
-This deploys the smart contract and creates test agreements.
-
-Record the deployed contract address.
-
-## 5. Configure the Frontend
-
-Check the configuration in:
-
-`src/contracts/escrowConfig.ts`
-
-Ensure the following values match the deployed local contract:
-
-- Chain ID: 31337
-- RPC URL: http://127.0.0.1:8545
-- Contract address: address returned by deployment
-
-Configure MetaMask for the Hardhat Local network.
-
-Use local Hardhat test accounts only.
-
-## 6. Run the Frontend
-
-For IPFS upload, create `frontend/server/.env` with a local `PINATA_JWT` (never commit or share this file). Start the backend in a separate terminal:
-
-```powershell
-cd frontend/server
-npm ci
-node index.js
-```
-
-Check `http://127.0.0.1:3001/health` for `{ "status": "ok" }`.
-
-In another terminal, run the frontend from the repository root:
-
-```powershell
-cd frontend
+```sh
 npm ci
 npm run dev
 ```
 
-Open:
+Configure the local chain in `src/contracts/escrowConfig.ts`:
 
-http://localhost:5173
+- Chain ID: `31337`
+- RPC URL: `http://127.0.0.1:8545`
+- Contract address: must match the address deployed on the local Hardhat chain
 
-## 7. Build, Tests and Security Checks
+The Upload Server also verifies the same local chain and contract address in `server/index.js`. If the deployed address differs from the checked-in default, update both configurations for local use.
 
-```powershell
-cd frontend
-npm run lint
-npm run build
-node --test
-npm audit
+## Evidence Upload Server
 
-cd server
-node --test
-npm audit
+File uploads require the server in `server/`, a running Hardhat Local chain, and `server/.env` containing a Pinata `PINATA_JWT` with public file-upload permission. The JWT must remain server-side; never add it to frontend configuration. The server requires this value to start. Supported files are TXT, PDF, PNG, JPG, JSON, and ZIP, up to 10 MiB (10 × 1024 × 1024 bytes). Manual CID entry and on-chain submission do not require a new Pinata upload.
 
-cd ../../contracts
-npx hardhat test
+From `frontend/server/`:
+
+```sh
+npm ci
+node index.js
 ```
 
-The commands above run linting, TypeScript/Vite production build, frontend and upload server tests, dependency audits, and Smart Contract tests. Run commands from the repository root after PR #4 is integrated.
+The server listens on `http://127.0.0.1:3001`. See the [root setup guide](../README.md) for the full local-network and Pinata configuration steps.
 
-## 8. Local End-to-End Testing
+## Checks
 
-The following workflows have been tested on Hardhat Local:
+Run these commands from `frontend/`:
 
-1. Smart contract deployment and test data seeding
-2. Wallet connection and agreement data loading
-3. On-chain agreement creation
-4. Freelancer evidence submission
-5. Client milestone approval and ETH release
-6. Milestone dispute submission
-7. Arbiter dispute resolution and payment
-8. Arbiter dispute resolution and refund
-9. Client agreement cancellation and escrow refund
-10. Dashboard settlement and refund tracking
+```sh
+node --test tests/*.test.cjs
+npm run lint
+npm run build
+```
 
-Transactions were tested with local test ETH.
+The Upload Server test suite is separate. Run `npm test` from `frontend/server/`; do not use an unrestricted frontend-root `node --test` command if you want to keep suite counts distinct.
 
-## 9. Important Notes
-
-- The current integration targets Hardhat Local (31337).
-- This is a development and testing environment.
-- Local blockchain data resets when the Hardhat node is restarted.
-- Re-deploy the contract after restarting a fresh local node.
-- Verify the configured contract address after deployment.
-- Do not use real funds or production wallet private keys.
-- The frontend and contracts have separate npm dependencies, but are intended to live in this repository after PR #4 is integrated.
-
-## 10. Project Status
-
-Frontend functionality and local smart contract integration have been implemented and tested.
-
-Production deployment, security auditing, and public-network operation are not covered by these local tests.
+Three browser-dependent React test groups require a Chrome/Chromium-compatible headless browser. The test helper honors `CHROME_BIN` or checks known browser locations (including Microsoft Edge on Windows). If no compatible browser is found, those tests are skipped; a run with skipped browser tests is not a complete regression PASS.
