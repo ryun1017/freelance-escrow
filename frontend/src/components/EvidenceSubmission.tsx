@@ -57,6 +57,7 @@ async function handleUpload() {
   if (!selectedFile || uploadRequestRef.current || isUploading || isBusy()) return
 
   const file = selectedFile
+  const uploadContext = { agreementId, milestoneId }
 
   if (!ALLOWED_MIME_TYPES.has(file.type)) {
     setMessage('Unsupported file type. Use TXT, PDF, PNG, JPG, JSON, or ZIP.')
@@ -94,7 +95,7 @@ async function handleUpload() {
       const challengeResponse = await fetch('http://127.0.0.1:3001/api/pinata/challenge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address, agreementId }),
+        body: JSON.stringify({ address, ...uploadContext }),
         signal: request.signal,
       })
       if (!challengeResponse.ok) {
@@ -114,7 +115,12 @@ async function handleUpload() {
       const signedResponse = await fetch('http://127.0.0.1:3001/api/pinata/signed-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address, agreementId, nonce: challenge.nonce, signature }),
+        body: JSON.stringify({
+          address,
+          ...uploadContext,
+          nonce: challenge.nonce,
+          signature,
+        }),
         signal: request.signal,
       })
       if (!signedResponse.ok) {

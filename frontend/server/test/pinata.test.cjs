@@ -15,8 +15,11 @@ const signedUrl = 'https://uploads.pinata.cloud/test?token=fake-signed-url-token
 const [freelancer, client, arbiter, visitor] = [1, 2, 3, 4].map((id) =>
   privateKeyToAccount(`0x${String(id).padStart(64, '0')}`),
 )
-const agreement = { id: 1n, freelancer: freelancer.address, client: client.address, arbiter: arbiter.address }
-const challengeBody = { address: freelancer.address, agreementId: 1 }
+const agreement = {
+  id: 1n, freelancer: freelancer.address, client: client.address, arbiter: arbiter.address, state: 0,
+}
+const milestones = [{ state: 0 }, { state: 0 }]
+const challengeBody = { address: freelancer.address, agreementId: 1, milestoneId: 0 }
 const upstreamMarkers = [
   'fake-upstream-jwt',
   'Authorization: Bearer fake-authorization-header',
@@ -36,7 +39,9 @@ async function fixture(t) {
   const state = {
     time: Date.UTC(2026, 0, 1),
     getChainId: async () => 31337,
-    readContract: async () => [agreement, []],
+    agreement: { ...agreement },
+    milestones: milestones.map((milestone) => ({ ...milestone })),
+    readContract: async () => [state.agreement, state.milestones],
     createSignedURL: async () => signedUrl,
   }
   const publicClient = {
@@ -68,13 +73,13 @@ async function fixture(t) {
     return { status: response.status, headers: response.headers, body: await response.json() }
   }
 
-  async function authorization(signer = freelancer) {
-    const { status, body } = await post('challenge', challengeBody)
+  async function authorization(signer = freelancer, body = challengeBody) {
+    const { status, body: challenge } = await post('challenge', body)
     assert.equal(status, 200)
     return {
-      ...challengeBody,
-      nonce: body.nonce,
-      signature: await signer.signMessage({ message: body.message }),
+      ...body,
+      nonce: challenge.nonce,
+      signature: await signer.signMessage({ message: challenge.message }),
     }
   }
 
@@ -92,7 +97,7 @@ test('authorization: the current Freelancer receives a URL after two checks of s
   const lines = message.split('\n')
   for (const line of [
     `Origin: ${origin}`, 'Chain ID: 31337', `Contract: ${contract}`, 'Agreement ID: 1',
-    `Wallet: ${freelancer.address}`, `Nonce: ${nonce}`,
+    'Milestone ID: 0', `Wallet: ${freelancer.address}`, `Nonce: ${nonce}`,
     `Expires: ${new Date(state.time + 120_000).toISOString()}`,
   ]) assert.ok(lines.includes(line))
 
@@ -163,8 +168,147 @@ for (const [description, update, expectedStatus] of [
   })
 }
 
+test('authorization eligibility: ACTIVE and DISPUTED agreements allow PENDING or SUBMITTED target milestones', async (t) => {
+  const { state, post, authorization, createSignedURL } = await fixture(t)
+  const cases = [
+    { agreementState: 0, targetMilestone: 0, milestoneStates: [0, 0] },
+    { agreementState: 0, targetMilestone: 0, milestoneStates: [1, 0] },
+    { agreementState: 1, targetMilestone: 1, milestoneStates: [3, 0] },
+    { agreementState: 1, targetMilestone: 1, milestoneStates: [3, 1] },
+  ]
+
+  for (const { agreementState, targetMilestone, milestoneStates } of cases) {
+    state.agreement = { ...agreement, state: agreementState }
+    state.milestones = milestoneStates.map((milestoneState) => ({ state: milestoneState }))
+    const request = { ...challengeBody, milestoneId: targetMilestone }
+    const payload = await authorization(freelancer, request)
+    assert.equal((await post('signed-url', payload)).status, 200)
+  }
+
+  assert.equal(createSignedURL.mock.callCount(), cases.length)
+})
+
+for (const [description, agreementState, milestoneState] of [
+  ['COMPLETED Agreement', 2, 0],
+  ['CANCELLED Agreement', 3, 0],
+  ['PAID Milestone', 0, 2],
+  ['DISPUTED target Milestone', 1, 3],
+  ['REFUNDED Milestone', 0, 4],
+]) {
+  test(`authorization eligibility: rejects ${description}`, async (t) => {
+    const { state, post, createSignedURL } = await fixture(t)
+    state.agreement = { ...agreement, state: agreementState }
+    state.milestones = [{ state: milestoneState }]
+
+    const response = await post('challenge', challengeBody)
+    assert.equal(response.status, 403)
+    assert.equal(createSignedURL.mock.callCount(), 0)
+  })
+}
+
+test('authorization eligibility: missing and out-of-range Milestones are not found', async (t) => {
+  const { state, post, createSignedURL } = await fixture(t)
+  state.milestones = []
+
+  assert.equal((await post('challenge', challengeBody)).status, 404)
+  assert.equal((await post('challenge', { ...challengeBody, milestoneId: 2 })).status, 404)
+  assert.equal(createSignedURL.mock.callCount(), 0)
+})
+
+for (const [description, field, value, includeField] of [
+  ['missing milestoneId', 'milestoneId', undefined, false],
+  ['null milestoneId', 'milestoneId', null, true],
+  ['boolean milestoneId', 'milestoneId', false, true],
+  ['string milestoneId', 'milestoneId', '0', true],
+  ['negative milestoneId', 'milestoneId', -1, true],
+  ['fractional milestoneId', 'milestoneId', 0.5, true],
+  ['unsafe milestoneId', 'milestoneId', Number.MAX_SAFE_INTEGER + 1, true],
+  ['missing agreementId', 'agreementId', undefined, false],
+  ['null agreementId', 'agreementId', null, true],
+  ['boolean agreementId', 'agreementId', false, true],
+  ['string agreementId', 'agreementId', '1', true],
+  ['zero agreementId', 'agreementId', 0, true],
+  ['fractional agreementId', 'agreementId', 1.5, true],
+  ['unsafe agreementId', 'agreementId', Number.MAX_SAFE_INTEGER + 1, true],
+]) {
+  test(`request validation: rejects ${description} at both endpoints`, async (t) => {
+    const { post, authorization, createSignedURL } = await fixture(t)
+    const challengeRequest = { ...challengeBody }
+    if (includeField) challengeRequest[field] = value
+    else delete challengeRequest[field]
+    assert.equal((await post('challenge', challengeRequest)).status, 400)
+
+    const payload = await authorization()
+    if (includeField) payload[field] = value
+    else delete payload[field]
+    assert.equal((await post('signed-url', payload)).status, 400)
+    assert.equal(createSignedURL.mock.callCount(), 0)
+  })
+}
+
+for (const [description, update] of [
+  ['Agreement state is missing', (s) => {
+    s.agreement = { ...agreement }
+    delete s.agreement.state
+  }],
+  ['Agreement state is unrecognized', (s) => {
+    s.agreement = { ...agreement, state: 4 }
+  }],
+  ['Milestone state is missing', (s) => {
+    s.milestones = [{}]
+  }],
+  ['Milestone state is unrecognized', (s) => {
+    s.milestones = [{ state: 5 }]
+  }],
+  ['getAgreement result is malformed', (s) => {
+    s.readContract = async () => [agreement]
+  }],
+]) {
+  test(`authorization data validation: fails closed when ${description}`, async (t) => {
+    const { state, post, createSignedURL } = await fixture(t)
+    update(state)
+
+    const response = await post('challenge', challengeBody)
+    assert.equal(response.status, 503)
+    assert.deepEqual(response.body, { error: 'Could not verify the agreement on Hardhat Local.' })
+    assert.equal(createSignedURL.mock.callCount(), 0)
+  })
+}
+
+for (const [description, update] of [
+  ['Agreement becomes COMPLETED', (s) => {
+    s.agreement = { ...agreement, state: 2 }
+  }],
+  ['Agreement becomes CANCELLED', (s) => {
+    s.agreement = { ...agreement, state: 3 }
+  }],
+  ['Milestone becomes PAID', (s) => {
+    s.milestones[0] = { state: 2 }
+  }],
+  ['Milestone becomes DISPUTED', (s) => {
+    s.milestones[0] = { state: 3 }
+  }],
+  ['Milestone becomes REFUNDED', (s) => {
+    s.milestones[0] = { state: 4 }
+  }],
+  ['Milestone state becomes unrecognized', (s) => {
+    s.milestones[0] = { state: 5 }
+  }],
+]) {
+  test(`authorization recheck: denies when ${description} after challenge`, async (t) => {
+    const { state, post, authorization, createSignedURL } = await fixture(t)
+    const payload = await authorization()
+    update(state)
+
+    const expectedStatus = description.includes('unrecognized') ? 503 : 403
+    assert.equal((await post('signed-url', payload)).status, expectedStatus)
+    assert.equal(createSignedURL.mock.callCount(), 0)
+  })
+}
+
 for (const [description, overrides, requestOrigin = origin, signer = freelancer] of [
   ['Agreement ID mismatch', { agreementId: 2 }],
+  ['Milestone ID substitution', { milestoneId: 1 }],
   ['allowed but mismatched origin', {}, alternateOrigin],
   ['valid signature from another wallet', {}, origin, visitor],
   ['malformed signature with valid hex length', { signature: `0x${'0'.repeat(130)}` }],
@@ -215,7 +359,7 @@ test('nonce: a concurrent request is rejected while the winner waits for RPC', a
     assert.equal((await post('signed-url', payload)).status, 401)
     assert.equal(createSignedURL.mock.callCount(), 0)
   } finally {
-    finishRead([agreement, []])
+    finishRead([agreement, milestones])
   }
   assert.equal((await first).status, 200)
   assert.equal(createSignedURL.mock.callCount(), 1)
@@ -232,7 +376,7 @@ for (const timing of ['before the request', 'during asynchronous RPC verificatio
       state.readContract = async () => {
         await nextTurn()
         state.time += 1
-        return [agreement, []]
+        return [agreement, milestones]
       }
     }
     assert.equal((await post('signed-url', payload)).status, 401)

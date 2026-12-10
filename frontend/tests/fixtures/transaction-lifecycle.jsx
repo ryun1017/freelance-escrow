@@ -422,11 +422,68 @@ scenario('evidence: IPFS upload and on-chain submission remain separate with man
     panel.querySelector('#evidence-cid-1-0').value === '' &&
     f.button('Upload to IPFS').disabled === false,
     'File selection did not display its information or clear the previous CID')
+  const requests = []
+  const signature = `0x${'1'.repeat(130)}`
+  const originalRequest = window.ethereum.request.bind(window.ethereum)
+  window.ethereum.request = async (request) => {
+    if (request.method === 'personal_sign') return signature
+    return originalRequest(request)
+  }
+  globalThis.fetch = async (url, init) => {
+    if (init?.body instanceof FormData) {
+      requests.push({ url, init })
+      return new Response(JSON.stringify({ data: { cid: validCid } }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    const body = JSON.parse(init.body)
+    requests.push({ url, init, body })
+    const response = url.endsWith('/challenge')
+      ? { nonce: 'fixture-nonce', message: 'Fixture evidence upload challenge' }
+      : { url: 'https://uploads.pinata.cloud/fixture-signed-url' }
+    return new Response(JSON.stringify(response), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    })
+  }
+  const uploadSucceeded = () =>
+    cidInput.value === validCid &&
+    panel.textContent.includes('File uploaded to IPFS successfully! CID is ready.')
+  const uploadCompletion = new Promise((resolve, reject) => {
+    const observer = new MutationObserver(() => {
+      if (uploadSucceeded()) {
+        observer.disconnect()
+        clearTimeout(timeout)
+        resolve()
+      }
+    })
+    const timeout = setTimeout(() => {
+      observer.disconnect()
+      reject(new Error('Timed out waiting for the uploaded Evidence CID.'))
+    }, 5000)
+    observer.observe(panel, { childList: true, subtree: true, characterData: true })
+    if (uploadSucceeded()) {
+      observer.disconnect()
+      clearTimeout(timeout)
+      resolve()
+    }
+  })
   await f.click('Upload to IPFS')
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  check(panel.textContent.includes('IPFS upload failed: External fetch was not mocked') &&
+  await uploadCompletion
+  await act(async () => {})
+  check(requests.length === 3 &&
+    requests[0].url.endsWith('/challenge') &&
+    requests[1].url.endsWith('/signed-url') &&
+    requests[0].body.agreementId === 1 &&
+    requests[0].body.milestoneId === 0 &&
+    requests[1].body.agreementId === requests[0].body.agreementId &&
+    requests[1].body.milestoneId === requests[0].body.milestoneId &&
+    requests[1].body.nonce === 'fixture-nonce' &&
+    requests[1].body.signature === signature,
+  'Challenge and signed-URL requests did not preserve the same milestone context')
+  check(panel.querySelector('#evidence-cid-1-0').value === validCid &&
     f.sends.length === 0,
-    'Upload failure was hidden or automatically submitted evidence on-chain')
+  'A successful IPFS upload did not populate the CID separately from on-chain submission')
 })
 
 scenario('approval: presents the exact milestone amount and Freelancer recipient', async (f) => {
