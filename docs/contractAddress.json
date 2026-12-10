@@ -1,0 +1,8 @@
+{
+  "network": "localhost",
+  "chainId": 31337,
+  "rpcUrl": "http://127.0.0.1:8545",
+  "address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  "abiVersion": "2.1",
+  "deploymentTxHash": "0x08312dc10f1ced399bf9f331b1bd41fd66d85bbbf0eb7aa17b0fa7c8e21228a5"
+}
