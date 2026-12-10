@@ -51,6 +51,9 @@ function AgreementDetail({
   const isCancelled = agreement?.status === 'CANCELLED'
   const loading = currentResult?.refreshVersion !== refreshVersion
   const error = loading ? '' : currentResult?.error ?? ''
+  // Keep the last verified summary visible, but never expose write actions
+  // while the current on-chain read is pending or has failed.
+  const readOnly = loading || Boolean(error)
 
   useLayoutEffect(() => {
     // Invalidate this read at commit time when the context or version changes.
@@ -142,6 +145,7 @@ function AgreementDetail({
       {!loading && error && (
         <div className="notice notice-error detail-read-state" role="alert">
           <strong>Blockchain error: {error}</strong>
+          <p>Agreement actions are unavailable until current blockchain data can be verified.</p>
         </div>
       )}
 
@@ -151,6 +155,11 @@ function AgreementDetail({
 
       {agreement && (
         <>
+          {readOnly && (
+            <p className="notice notice-warning detail-read-state" role="status">
+              Showing previously loaded agreement data in read-only mode. Transaction actions are disabled.
+            </p>
+          )}
           <header className="detail-hero" aria-label="Agreement summary">
             <div>
               <p className="detail-meta">Agreement #{agreement.id}</p>
@@ -198,11 +207,17 @@ function AgreementDetail({
                   <AgreementCancellation
                     agreementId={agreement.id}
                     totalDepositedEth={String(agreement.totalDepositedEth)}
+                    actionsDisabled={readOnly}
                   />
                 )}
 
               {milestones.map((milestone) => (
-                <AgreementMilestoneCard key={milestone.id} milestone={milestone} isCancelled={isCancelled}>
+                <AgreementMilestoneCard
+                  key={milestone.id}
+                  milestone={milestone}
+                  isCancelled={isCancelled}
+                  actionsDisabled={readOnly}
+                >
                   {isCancelled ? null : role === 'FREELANCER' &&
                   (milestone.status === 'PENDING' ||
                     milestone.status === 'SUBMITTED') ? (

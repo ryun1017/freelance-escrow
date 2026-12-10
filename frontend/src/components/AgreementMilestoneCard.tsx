@@ -10,9 +10,10 @@ const milestoneStatus = {
   REFUNDED: { tone: 'completed', note: 'The milestone payment was refunded to the client.' },
 } as const
 
-export default function AgreementMilestoneCard({ milestone, isCancelled, children }: {
+export default function AgreementMilestoneCard({ milestone, isCancelled, actionsDisabled = false, children }: {
   milestone: OnChainMilestone
   isCancelled: boolean
+  actionsDisabled?: boolean
   children: ReactNode
 }) {
   const titleId = `milestone-${milestone.id}-title`
@@ -49,7 +50,7 @@ export default function AgreementMilestoneCard({ milestone, isCancelled, childre
         </section>
       )}
 
-      {children && <div className="detail-milestone-action">{children}</div>}
+      {children && <div className="detail-milestone-action" inert={actionsDisabled}>{children}</div>}
     </article>
   )
 }

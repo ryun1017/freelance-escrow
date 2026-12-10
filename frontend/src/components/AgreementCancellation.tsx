@@ -8,11 +8,13 @@ import DashboardIcon from './DashboardIcon'
 interface AgreementCancellationProps {
   agreementId: number
   totalDepositedEth: string
+  actionsDisabled?: boolean
 }
 
 function AgreementCancellation({
   agreementId,
   totalDepositedEth,
+  actionsDisabled = false,
 }: AgreementCancellationProps) {
   const [showConfirmation, setShowConfirmation] = useState(false)
   const { busy, activePhase, start } = useEscrowTransaction('Cancel and refund', agreementId)
@@ -50,7 +52,11 @@ function AgreementCancellation({
   }
 
   return (
-    <section className="panel form-panel action-panel cancellation-action-panel" aria-labelledby={`cancellation-panel-${agreementId}`}>
+    <section
+      className="panel form-panel action-panel cancellation-action-panel"
+      aria-labelledby={`cancellation-panel-${agreementId}`}
+      inert={actionsDisabled}
+    >
       <header className="action-panel-heading">
         <div className="action-panel-title">
           <span className="action-icon action-icon-danger" aria-hidden="true"><DashboardIcon name="refunded" /></span>

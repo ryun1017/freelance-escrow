@@ -223,6 +223,37 @@ for (const [name, context, newId] of [
   })
 }
 
+scenario('agreement: pending and failed refresh never expose stale payment actions', async ({
+  detail, reads, resolve, reject, text, container,
+}) => {
+  const approveButton = () => [...container.querySelectorAll('button')]
+    .find((button) => button.textContent === 'Approve & Pay On-Chain')
+  const approveEnabled = () => {
+    const button = approveButton()
+    return Boolean(button && !button.disabled && !button.closest('[inert]'))
+  }
+
+  await detail({ connectedAccount: client })
+  await resolve(reads[0], agreement('Previously verified agreement', 1, 'SUBMITTED'))
+  check(approveEnabled(), 'Verified submitted milestone must allow client approval')
+
+  await detail({ connectedAccount: client, refreshVersion: 1 })
+  check(approveButton() && !approveEnabled() && text().includes('read-only mode'),
+    'Pending refresh removed the payment form or exposed the previous payment action')
+
+  await reject(reads[1], 'RPC temporarily unavailable')
+  check(text().includes('Blockchain error: RPC temporarily unavailable') &&
+    text().includes('read-only mode') && approveButton() && !approveEnabled(),
+  'Failed refresh removed the payment form or left its action available')
+
+  await detail({ connectedAccount: client, refreshVersion: 2 })
+  check(approveButton() && !approveEnabled(),
+    'Retry removed the payment form or re-enabled payment before blockchain verification')
+  await resolve(reads[2], agreement('Freshly verified agreement', 1, 'SUBMITTED'))
+  check(approveEnabled() && !text().includes('read-only mode'),
+    'Verified retry did not restore permitted payment action')
+})
+
 scenario('agreement: completion after unmount cannot mount a timeline or render old data', async ({ detail, reads, resolve, unmount, rpc, text }) => {
   let timelineReads = 0
   rpc.timeline = async () => { timelineReads += 1; return [] }

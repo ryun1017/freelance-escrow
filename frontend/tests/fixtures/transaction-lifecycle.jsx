@@ -1782,6 +1782,9 @@ async function checkMobileToastStack(f) {
   await f.click('Create On-Chain Agreement')
   await f.broadcast()
   await f.mined('reverted')
+  // Form interaction can legitimately return the content scroll to the top.
+  // Restore the scrolled-page condition before checking Toast discoverability.
+  main.scrollTop = main.scrollHeight
   const newestToast = host.querySelector('.escrow-toast:last-child')
   const newestBounds = newestToast.getBoundingClientRect()
   const newestClose = newestToast.querySelector('.escrow-toast-close')

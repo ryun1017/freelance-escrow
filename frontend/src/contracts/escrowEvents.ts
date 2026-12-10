@@ -15,7 +15,9 @@ export interface EscrowTimelineEvent {
 export async function fetchEscrowTimeline(
   agreementId: number
 ): Promise<EscrowTimelineEvent[]> {
-  if (!ESCROW_CONTRACT_ADDRESS) {
+  // Preserve the narrowed address type inside the event-query callbacks.
+  const contractAddress = ESCROW_CONTRACT_ADDRESS
+  if (!contractAddress) {
     throw new Error('Escrow contract is not deployed yet.')
   }
 
@@ -23,33 +25,45 @@ export async function fetchEscrowTimeline(
     throw new Error('Invalid agreement ID.')
   }
 
-  // Fetch historical events from the escrow contract
-  const logs = await escrowPublicClient.getContractEvents({
-    address: ESCROW_CONTRACT_ADDRESS,
-    abi: escrowAbi,
-    fromBlock: 0n,
-    toBlock: 'latest',
-    strict: true,
-  })
-
   const targetId = BigInt(agreementId)
 
-  // Keep only events belonging to this agreement
-  const matchingLogs = logs.flatMap((log) => {
+  // Every escrow event has agreementId as its first indexed argument.
+  // Filter on the RPC side per event type so a growing chain does not
+  // transfer logs from unrelated agreements to the browser. No ABI change.
+  const eventNames = [
+    'EscrowCreated',
+    'Deposited',
+    'MilestoneSubmitted',
+    'MilestoneApproved',
+    'PaymentReleased',
+    'DisputeRaised',
+    'DisputeResolved',
+    'RefundClaimed',
+  ] as const
+
+  const logGroups = await Promise.all(eventNames.map((eventName) =>
+    escrowPublicClient.getContractEvents({
+      address: contractAddress,
+      abi: escrowAbi,
+      eventName,
+      args: { agreementId: targetId },
+      fromBlock: 0n,
+      toBlock: 'latest',
+      strict: true,
+    })
+  ))
+
+  // RPC filters the agreementId. Defensively check it again after decoding.
+  const matchingLogs = logGroups.flat().flatMap((log) => {
     const args = log.args as
       | { agreementId?: bigint; milestoneId?: bigint }
       | undefined
 
-    if (args?.agreementId !== targetId) {
-      return []
-    }
+    if (args?.agreementId !== targetId) return []
 
     return [{
       eventName: log.eventName ?? 'Unknown',
-      milestoneId:
-        args.milestoneId === undefined
-          ? null
-          : Number(args.milestoneId),
+      milestoneId: args.milestoneId === undefined ? null : Number(args.milestoneId),
       transactionHash: log.transactionHash,
       blockNumber: log.blockNumber,
       logIndex: log.logIndex,
