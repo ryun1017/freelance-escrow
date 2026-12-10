@@ -56,19 +56,31 @@ The application supports milestone-based escrow payments and dispute resolution.
 - A running Hardhat Local blockchain
 - The FreelanceEscrow smart contract project
 
-The smart contract project is maintained separately from this frontend repository.
+After PR #4 is integrated, the repository contains the frontend, Hardhat contracts, and project documentation together:
+
+```text
+freelance-escrow/
+  frontend/             React/TypeScript DApp and local upload backend
+    server/             Pinata Signed URL API
+  contracts/            Solidity, Hardhat, deployment, and tests
+  docs/                 Contract interface, ABI, address, seed data, tests
+```
+
+Until PR #4 is merged, these paths belong to separate PR branches. Do not follow the monorepo commands below on a branch that does not yet contain `contracts/`.
 
 ## 4. Run the Local Blockchain
 
-Open a terminal in the smart contract project directory:
+Open a terminal in the repository root, then switch to `contracts/`:
 
 ```powershell
+cd contracts
+npm ci
 npx hardhat node
 ```
 
 Keep this terminal running.
 
-Open another terminal in the same directory:
+Open another terminal in `contracts/`:
 
 ```powershell
 npx hardhat run scripts/deployAndSeed.ts --network localhost
@@ -96,10 +108,21 @@ Use local Hardhat test accounts only.
 
 ## 6. Run the Frontend
 
-Open a terminal in the frontend directory:
+For IPFS upload, create `frontend/server/.env` with a local `PINATA_JWT` (never commit or share this file). Start the backend in a separate terminal:
 
 ```powershell
-npm install
+cd frontend/server
+npm ci
+node index.js
+```
+
+Check `http://127.0.0.1:3001/health` for `{ "status": "ok" }`.
+
+In another terminal, run the frontend from the repository root:
+
+```powershell
+cd frontend
+npm ci
 npm run dev
 ```
 
@@ -107,13 +130,24 @@ Open:
 
 http://localhost:5173
 
-## 7. Production Build Check
+## 7. Build, Tests and Security Checks
 
 ```powershell
+cd frontend
+npm run lint
 npm run build
+node --test
+npm audit
+
+cd server
+node --test
+npm audit
+
+cd ../../contracts
+npx hardhat test
 ```
 
-This runs TypeScript compilation and the Vite production build.
+The commands above run linting, TypeScript/Vite production build, frontend and upload server tests, dependency audits, and Smart Contract tests. Run commands from the repository root after PR #4 is integrated.
 
 ## 8. Local End-to-End Testing
 
@@ -140,7 +174,7 @@ Transactions were tested with local test ETH.
 - Re-deploy the contract after restarting a fresh local node.
 - Verify the configured contract address after deployment.
 - Do not use real funds or production wallet private keys.
-- The frontend and smart contract projects must be set up separately.
+- The frontend and contracts have separate npm dependencies, but are intended to live in this repository after PR #4 is integrated.
 
 ## 10. Project Status
 
