@@ -43,11 +43,19 @@ const load = sourceLoader()
 const BalanceBar = load('components/BalanceBar.tsx').default
 const Dashboard = load('components/Dashboard.tsx').default
 const { mockAgreements } = load('data/mockAgreements.ts')
+const client = '0xAa00000000000000000000000000000000000002'
+const freelancer = '0xBb00000000000000000000000000000000000001'
+const arbiter = '0xCc00000000000000000000000000000000000003'
 const makeAgreement = (depositedWei, releasedWei = 0n, refundedWei = 0n, status = 'ACTIVE') => ({
-  id: 1, title: 'Precision test', freelancer: 'Freelancer',
+  id: 1, title: 'Precision test', client, freelancer, arbiter,
   depositedWei, releasedWei, refundedWei, status,
   totalMilestones: 2, completedMilestones: 0,
 })
+const renderDashboard = (agreements) => renderToStaticMarkup(React.createElement(Dashboard, {
+  data: { status: 'ready', agreements },
+  wallet: { status: 'disconnected' },
+  onCreate() {}, onRefresh() {}, onViewDetails() {},
+}))
 
 const cases = [
   ['zero deposit', makeAgreement(0n), '0', [0, 0, 0]],
@@ -88,7 +96,7 @@ test('adapter preserves exact bigint wei from the RPC response through rendering
       getAllEscrowAgreements: async () => [{
         agreement: {
           id: 1n, projectTitle: 'Precision test',
-          freelancer: '0x0000000000000000000000000000000000000001',
+          client, freelancer, arbiter,
           totalDeposited: deposited, totalReleased: deposited - 1n, totalRefunded: 0n,
           state: 0,
         },
@@ -97,6 +105,7 @@ test('adapter preserves exact bigint wei from the RPC response through rendering
     },
   })('contracts/escrowAdapter.ts')
   const [agreement] = await adapter.fetchDashboardAgreements()
+  assert.deepEqual([agreement.client, agreement.freelancer, agreement.arbiter], [client, freelancer, arbiter])
   assert.equal(agreement.depositedWei, deposited)
   assert.equal(agreement.releasedWei, deposited - 1n)
   assert.equal(agreement.refundedWei, 0n)
@@ -111,16 +120,17 @@ test('Dashboard sums large and tiny balances exactly and renders each card', () 
     { ...makeAgreement(1n, 1n), id: 2 },
     { ...makeAgreement(1n, 0n, 1n), id: 3 },
   ]
-  const html = renderToStaticMarkup(React.createElement(Dashboard, { agreementData, onViewDetails: () => {} }))
-  for (const amount of ['9007199254740993.12345678901234568', '0.100000000000000001', '0.200000000000000001']) {
+  const html = renderDashboard(agreementData)
+  for (const amount of ['9007199254740993.12345678901234568', '0.100000000000000001', '0.200000000000000001', '9007199254740992.823456789012345678']) {
     assert.ok(html.includes(`<h3>${amount} ETH</h3>`))
   }
+  assert.ok(html.includes('<p>Total Contracts</p><h3>3</h3>'))
   assert.ok(html.includes('<strong>0.000000000000000001 ETH</strong>'))
 })
 
 test('empty Dashboard renders exact zero totals', () => {
-  const html = renderToStaticMarkup(React.createElement(Dashboard, { agreementData: [], onViewDetails: () => {} }))
-  assert.equal([...html.matchAll(/<h3>0 ETH<\/h3>/g)].length, 3)
+  const html = renderDashboard([])
+  assert.equal([...html.matchAll(/<h3>0 ETH<\/h3>/g)].length, 4)
   assert.doesNotMatch(html, /NaN|Infinity/)
 })
 

@@ -4,7 +4,7 @@ import type { Agreement } from '../data/mockAgreements'
 import './BalanceBar.css'
 
 interface BalanceBarProps {
-  agreement: Agreement
+  agreement: Pick<Agreement, 'depositedWei' | 'releasedWei' | 'refundedWei'>
 }
 
 function BalanceBar({ agreement }: BalanceBarProps) {
@@ -50,6 +50,7 @@ function BalanceBar({ agreement }: BalanceBarProps) {
           <div key={item.key} className="escrow-balance-item">
             <span
               className={`escrow-balance-dot escrow-balance-${item.key}`}
+              aria-hidden="true"
             />
             <span>{item.label}</span>
             <strong>{formatEther(item.amount)} ETH</strong>

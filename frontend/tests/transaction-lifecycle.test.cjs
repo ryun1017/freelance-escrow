@@ -12,7 +12,7 @@ test('Transaction lifecycle with real escrow forms and mocked wallet and RPC', {
   timeout: 60000,
 }, async (t) => {
   const cases = await runBrowserFixture('transaction-lifecycle.jsx', {
-    browserFlags: ['--virtual-time-budget=10000'],
+    browserFlags: ['--virtual-time-budget=10000', '--force-dark-mode'],
     plugins: [{
       name: 'mock-transaction-rpc',
       enforce: 'pre',
@@ -24,7 +24,7 @@ test('Transaction lifecycle with real escrow forms and mocked wallet and RPC', {
       },
     }],
   })
-  assert.equal(cases.length, 18)
+  assert.equal(cases.length, 61)
   for (const item of cases) {
     await t.test(item.name, () => assert.equal(item.pass, true, item.error))
   }

@@ -51,7 +51,26 @@ const agreementNotFound = {
   status: 404, reason: 'agreement_not_found', error: 'Agreement not found.',
 }
 
-async function getAuthorizationFailure(publicClient, agreementId, address) {
+const milestoneNotFound = {
+  status: 404, reason: 'milestone_not_found', error: 'Milestone not found.',
+}
+
+const invalidOnChainData = {
+  status: 503, reason: 'invalid_chain_data',
+  error: 'Could not verify the agreement on Hardhat Local.',
+}
+
+function getEnumValue(value, max) {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max) {
+    return value
+  }
+  if (typeof value === 'bigint' && value >= 0n && value <= BigInt(max)) {
+    return Number(value)
+  }
+  return null
+}
+
+async function getAuthorizationFailure(publicClient, agreementId, milestoneId, address) {
   const id = BigInt(agreementId)
   try {
     if (await publicClient.getChainId() !== CHAIN_ID) {
@@ -60,14 +79,24 @@ async function getAuthorizationFailure(publicClient, agreementId, address) {
       }
     }
 
-    const [agreement] = await publicClient.readContract({
+    const result = await publicClient.readContract({
       address: CONTRACT_ADDRESS,
       abi: ABI,
       functionName: 'getAgreement',
       args: [id],
     })
 
+    if (!Array.isArray(result) || result.length !== 2) return invalidOnChainData
+    const [agreement, milestones] = result
+    if (!agreement || typeof agreement !== 'object' || typeof agreement.id !== 'bigint') {
+      return invalidOnChainData
+    }
     if (agreement.id !== id) return agreementNotFound
+    if (
+      typeof agreement.freelancer !== 'string' ||
+      !Array.isArray(milestones)
+    ) return invalidOnChainData
+
     if (agreement.freelancer.toLowerCase() !== address.toLowerCase()) {
       return {
         status: 403,
@@ -75,6 +104,31 @@ async function getAuthorizationFailure(publicClient, agreementId, address) {
         error: 'Only this agreement freelancer can upload evidence.',
       }
     }
+
+    const agreementState = getEnumValue(agreement.state, 3)
+    if (agreementState === null) return invalidOnChainData
+    if (agreementState !== 0 && agreementState !== 1) {
+      return {
+        status: 403,
+        reason: 'agreement_ineligible',
+        error: 'Agreement does not accept evidence uploads.',
+      }
+    }
+
+    const milestone = milestones[milestoneId]
+    if (milestone === undefined) return milestoneNotFound
+    if (!milestone || typeof milestone !== 'object') return invalidOnChainData
+
+    const milestoneState = getEnumValue(milestone.state, 4)
+    if (milestoneState === null) return invalidOnChainData
+    if (milestoneState !== 0 && milestoneState !== 1) {
+      return {
+        status: 403,
+        reason: 'milestone_ineligible',
+        error: 'Milestone does not accept evidence uploads.',
+      }
+    }
+
     return null
   } catch (err) {
     if (err instanceof BaseError && err.walk((cause) =>
@@ -117,14 +171,17 @@ function createApp({ publicClient, pinata, now = Date.now, logger = console }) {
   })
 
   app.post('/api/pinata/challenge', rateLimit(10, 60_000, now), async (req, res) => {
-    const { address, agreementId } = req.body || {}
+    const { address, agreementId, milestoneId } = req.body || {}
     if (typeof address !== 'string' || !isAddress(address) ||
-      !Number.isSafeInteger(agreementId) || agreementId < 1) {
-      return res.status(400).json({ error: 'Invalid wallet or agreement ID.' })
+      !Number.isSafeInteger(agreementId) || agreementId < 1 ||
+      !Number.isSafeInteger(milestoneId) || milestoneId < 0) {
+      return res.status(400).json({ error: 'Invalid wallet, agreement ID, or milestone ID.' })
     }
 
     const normalizedAddress = getAddress(address)
-    const failure = await getAuthorizationFailure(publicClient, agreementId, normalizedAddress)
+    const failure = await getAuthorizationFailure(
+      publicClient, agreementId, milestoneId, normalizedAddress,
+    )
     if (failure) return rejectAuthorization(res, 'challenge', failure)
 
     const origin = req.get('origin')
@@ -137,6 +194,7 @@ function createApp({ publicClient, pinata, now = Date.now, logger = console }) {
       `Chain ID: ${CHAIN_ID}`,
       `Contract: ${CONTRACT_ADDRESS}`,
       `Agreement ID: ${agreementId}`,
+      `Milestone ID: ${milestoneId}`,
       `Wallet: ${normalizedAddress}`,
       `Nonce: ${nonce}`,
       `Expires: ${new Date(expiresAt).toISOString()}`,
@@ -149,17 +207,21 @@ function createApp({ publicClient, pinata, now = Date.now, logger = console }) {
     if (challenges.size >= 1000) {
       return res.status(429).json({ error: 'Too many pending authorizations.' })
     }
-    challenges.set(nonce, { normalizedAddress, agreementId, origin, message, expiresAt })
+    challenges.set(nonce, {
+      normalizedAddress, agreementId, milestoneId, origin, message, expiresAt,
+    })
     res.json({ nonce, message })
   })
 
   app.post('/api/pinata/signed-url', rateLimit(5, 60_000, now), async (req, res) => {
-    const { address, agreementId, nonce, signature } = req.body || {}
+    const { address, agreementId, milestoneId, nonce, signature } = req.body || {}
     if (
       typeof address !== 'string' ||
       !isAddress(address) ||
       !Number.isSafeInteger(agreementId) ||
       agreementId < 1 ||
+      !Number.isSafeInteger(milestoneId) ||
+      milestoneId < 0 ||
       typeof nonce !== 'string' ||
       typeof signature !== 'string' ||
       !/^0x[0-9a-fA-F]{130}$/.test(signature)
@@ -175,6 +237,7 @@ function createApp({ publicClient, pinata, now = Date.now, logger = console }) {
       challenge.expiresAt <= now() ||
       challenge.normalizedAddress.toLowerCase() !== address.toLowerCase() ||
       challenge.agreementId !== agreementId ||
+      challenge.milestoneId !== milestoneId ||
       challenge.origin !== req.get('origin')
     ) {
       return res.status(401).json({ error: 'Upload authorization has expired or does not match.' })
@@ -188,7 +251,10 @@ function createApp({ publicClient, pinata, now = Date.now, logger = console }) {
     if (!validSignature) return res.status(401).json({ error: 'Invalid wallet signature.' })
 
     const failure = await getAuthorizationFailure(
-      publicClient, challenge.agreementId, challenge.normalizedAddress,
+      publicClient,
+      challenge.agreementId,
+      challenge.milestoneId,
+      challenge.normalizedAddress,
     )
     if (failure) return rejectAuthorization(res, 'signed-url', failure)
     if (challenge.expiresAt <= now()) {

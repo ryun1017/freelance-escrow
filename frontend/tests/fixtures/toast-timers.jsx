@@ -44,6 +44,11 @@ function scenario(name, run) {
     const child = createElement(Parent, { notification, version, onClosed })
     act(() => root.render(strict ? createElement(StrictMode, null, child) : child))
   }
+  const renderStack = (notifications) => act(() => root.render(createElement('div', null,
+    notifications.map(({ id, notification }) => createElement(Toast, {
+      key: id, notification, global: true, onClose: () => calls.push(id),
+    })),
+  )))
   const advance = (milliseconds) => {
     const target = now + milliseconds
     act(() => {
@@ -61,7 +66,7 @@ function scenario(name, run) {
   }
 
   try {
-    run({ render, advance, unmount, calls, container,
+    run({ render, renderStack, advance, unmount, calls, container,
       pending: () => timers.size, scheduled: () => nextId })
     results.push({ name, pass: true })
   } catch (error) {
@@ -176,6 +181,21 @@ scenario('StrictMode unmount does not invoke onClose', ({ render, advance, unmou
   check(pending() === 0, 'StrictMode unmount left a timer')
   advance(10000)
   check(calls.length === 0, 'Callback fired after StrictMode unmount')
+})
+
+scenario('stacked success timers close only their own keyed notifications', ({
+  renderStack, advance, calls, pending,
+}) => {
+  const first = success()
+  const second = { type: 'success', message: 'A second transaction confirmed.' }
+  renderStack([{ id: 1, notification: first }])
+  advance(2000)
+  renderStack([{ id: 1, notification: first }, { id: 2, notification: second }])
+  check(pending() === 2, 'Stacked outcomes did not retain separate timers')
+  advance(3000)
+  check(calls.join() === '1' && pending() === 1, 'The first timer dismissed the newer notification')
+  advance(2000)
+  check(calls.join() === '1,2' && pending() === 0, 'The newer notification did not keep its own timer')
 })
 
 document.getElementById('browser-test-results').textContent = btoa(JSON.stringify(results))

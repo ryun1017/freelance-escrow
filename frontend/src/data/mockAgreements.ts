@@ -10,7 +10,9 @@ export type AgreementStatus =
 export interface Agreement {
     id: number
     title: string
+    client: string
     freelancer: string
+    arbiter: string
     depositedWei: bigint
     releasedWei: bigint
     refundedWei: bigint
@@ -23,7 +25,9 @@ export const mockAgreements: Agreement[] = [
     {
         id: 1,
         title: 'Website UI Design',
-        freelancer: 'Freelancer A',
+        client: '0xb000000000000000000000000000000000000001',
+        freelancer: '0x1000000000000000000000000000000000000002',
+        arbiter: '0xc000000000000000000000000000000000000003',
         depositedWei: parseEther('0.5'),
         releasedWei: 0n,
         refundedWei: 0n,
@@ -34,7 +38,9 @@ export const mockAgreements: Agreement[] = [
     {
         id: 2,
         title: 'E-commerce Frontend',
-        freelancer: 'Freelancer B',
+        client: '0xb000000000000000000000000000000000000001',
+        freelancer: '0x2000000000000000000000000000000000000002',
+        arbiter: '0xc000000000000000000000000000000000000003',
         depositedWei: parseEther('1.5'),
         releasedWei: parseEther('0.5'),
         refundedWei: 0n,
@@ -45,7 +51,9 @@ export const mockAgreements: Agreement[] = [
     {
         id: 3,
         title: 'Mobile App Integration',
-        freelancer: 'Freelancer C',
+        client: '0xb000000000000000000000000000000000000001',
+        freelancer: '0x3000000000000000000000000000000000000002',
+        arbiter: '0xc000000000000000000000000000000000000003',
         depositedWei: parseEther('2'),
         releasedWei: parseEther('1'),
         refundedWei: 0n,
@@ -56,7 +64,9 @@ export const mockAgreements: Agreement[] = [
     {
         id: 4,
         title: 'Portfolio Website',
-        freelancer: 'Freelancer D',
+        client: '0xb000000000000000000000000000000000000001',
+        freelancer: '0x4000000000000000000000000000000000000002',
+        arbiter: '0xc000000000000000000000000000000000000003',
         depositedWei: parseEther('0.8'),
         releasedWei: parseEther('0.8'),
         refundedWei: 0n,
@@ -67,7 +77,9 @@ export const mockAgreements: Agreement[] = [
     {
         id: 5,
         title: 'Cancelled Landing Page',
-        freelancer: 'Freelancer E',
+        client: '0xb000000000000000000000000000000000000001',
+        freelancer: '0x5000000000000000000000000000000000000002',
+        arbiter: '0xc000000000000000000000000000000000000003',
         depositedWei: parseEther('0.6'),
         releasedWei: 0n,
         refundedWei: parseEther('0.6'),

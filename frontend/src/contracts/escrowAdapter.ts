@@ -6,7 +6,9 @@ type ChainAgreement = {
   agreement: {
     id: bigint
     projectTitle: string
+    client: string
     freelancer: string
+    arbiter: string
     totalDeposited: bigint
     totalReleased: bigint
     totalRefunded: bigint
@@ -49,7 +51,9 @@ export async function fetchDashboardAgreements(): Promise<Agreement[]> {
     return {
       id,
       title: agreement.projectTitle,
-      freelancer: `${agreement.freelancer.slice(0, 6)}...${agreement.freelancer.slice(-4)}`,
+      client: agreement.client,
+      freelancer: agreement.freelancer,
+      arbiter: agreement.arbiter,
       depositedWei: agreement.totalDeposited,
       releasedWei: agreement.totalReleased,
       refundedWei: agreement.totalRefunded,

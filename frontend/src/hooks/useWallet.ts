@@ -5,9 +5,14 @@ import 'viem/window'
 interface WalletSnapshot {
   account: string | null
   chainId: number | null
+  status: WalletStatus
 }
 
-const disconnectedWallet: WalletSnapshot = { account: null, chainId: null }
+export type WalletStatus = 'checking' | 'disconnected' | 'connected' | 'unknown-network' | 'unverified'
+
+const checkingWallet: WalletSnapshot = { account: null, chainId: null, status: 'checking' }
+const disconnectedWallet: WalletSnapshot = { account: null, chainId: null, status: 'disconnected' }
+const unverifiedWallet: WalletSnapshot = { account: null, chainId: null, status: 'unverified' }
 
 function parseChainId(value: unknown): number | null {
   // JSON-RPC quantities use a 0x prefix and no leading zeros. Fourteen hex
@@ -18,7 +23,9 @@ function parseChainId(value: unknown): number | null {
 }
 
 export function useWallet() {
-  const [wallet, setWallet] = useState(disconnectedWallet)
+  const [wallet, setWallet] = useState<WalletSnapshot>(() =>
+    typeof window !== 'undefined' && window.ethereum ? checkingWallet : disconnectedWallet,
+  )
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const requestConnection = useRef<(() => Promise<void>) | null>(null)
@@ -52,23 +59,25 @@ export function useWallet() {
         const chainHex = 'chain' in snapshot ? snapshot.chain : await provider.request({ method: 'eth_chainId' })
         if (!isCurrent()) return
 
+        const chainId = parseChainId(chainHex)
         setWallet({
           account: getAddress(address),
-          chainId: parseChainId(chainHex),
+          chainId,
+          status: chainId === null ? 'unknown-network' : 'connected',
         })
       } catch {
-        if (isCurrent()) setWallet(disconnectedWallet)
+        if (isCurrent()) setWallet(unverifiedWallet)
       }
     }
 
-    function clearWallet() {
+    function clearWallet(next: WalletSnapshot = checkingWallet) {
       generation += 1
-      setWallet(disconnectedWallet)
+      setWallet(next)
     }
 
     function handleAccountsChanged(accounts: string[]) {
       if (disconnected) return
-      clearWallet()
+      clearWallet(accounts.length > 0 ? checkingWallet : disconnectedWallet)
       if (accounts.length > 0) void refreshWallet({ accounts })
     }
 
@@ -80,12 +89,12 @@ export function useWallet() {
 
     function handleDisconnect() {
       disconnected = true
-      clearWallet()
+      clearWallet(disconnectedWallet)
     }
 
     function handleConnect({ chainId }: { chainId: string }) {
       disconnected = false
-      clearWallet()
+      clearWallet(checkingWallet)
       void refreshWallet({ chain: chainId })
     }
 
@@ -95,6 +104,7 @@ export function useWallet() {
       const request = ++generation
       setLoading(true)
       setError('')
+      setWallet(checkingWallet)
       try {
         const accounts = await provider.request({ method: 'eth_requestAccounts' })
         if (!active || request !== generation) return
@@ -106,11 +116,12 @@ export function useWallet() {
 
         const wasDisconnected = disconnected
         disconnected = false
-        setWallet(disconnectedWallet)
+        setWallet(checkingWallet)
         await refreshWallet(wasDisconnected ? {} : { accounts })
       } catch (err) {
         if (active && request === generation) {
           setError(err instanceof Error ? err.message : 'Wallet connection failed')
+          void refreshWallet()
         }
       } finally {
         connecting = false

@@ -84,14 +84,15 @@ test('receipt: cancellation consumes the nonce without confirming the escrow act
 for (const [field, value] of Object.entries({ to: account, input: '0x5678', value: 8n })) {
   test(`receipt: labels cannot make a changed ${field} a successful Speed Up`, async () => {
     const events = [replacement({ [field]: value })]
-    assert.deepEqual(await confirmation({ events, finalHash: actualHash }), { hash: actualHash, status: 'replaced' })
+    assert.deepEqual(await confirmation({ events, finalHash: actualHash }),
+      { hash: actualHash, status: 'replaced', receiptStatus: 'success' })
   })
 }
 
 test('receipt: an unrelated reverted replacement still does not confirm the original operation', async () => {
   const events = [replacement({ input: '0x5678' }, { reason: 'replaced' })]
   assert.deepEqual(await confirmation({ events, finalHash: actualHash, status: 'reverted' }),
-    { hash: actualHash, status: 'replaced' })
+    { hash: actualHash, status: 'replaced', receiptStatus: 'reverted' })
 })
 
 test('receipt: a different sender, nonce, uncorrelated receipt hash or wrong RPC chain is unverified', async () => {
@@ -132,11 +133,19 @@ test('receipt: viem 2.57.7 reports only the mined same-nonce replacement after m
   assert.deepEqual(checks, [hash, hash, actualHash])
 })
 
-function fixture(confirm, getStartBlock) {
+function fixture(confirm, getStartBlock, observeTerminal = () => {}) {
   const states = []
   const confirmed = []
-  const controller = createEscrowTransactions(confirm, (pending) => states.push(pending), (value) => confirmed.push(value), getStartBlock)
-  return { ...controller, states, confirmed }
+  const terminal = []
+  let invalidations = 0
+  const controller = createEscrowTransactions(
+    confirm, (pending) => states.push(pending), (value) => confirmed.push(value),
+    () => { invalidations += 1 }, getStartBlock, (outcome) => {
+      terminal.push(outcome)
+      observeTerminal(outcome)
+    },
+  )
+  return { ...controller, states, confirmed, terminal, invalidations: () => invalidations }
 }
 
 let observationId = 0
@@ -384,20 +393,24 @@ test('R10: viem misses onReplaced in block 20 but retry at block 21 recovers the
   assert.equal(sends, 1)
 })
 
-for (const [name, change, status, message] of [
-  ['Cancel', { to: account, input: '0x', value: 0n }, 'success', /cancelled on-chain/],
-  ['different calldata', { input: '0x5678' }, 'success', /different transaction replaced/],
-  ['different value', { value: 8n }, 'success', /different transaction replaced/],
-  ['reverted Speed Up', { maxFeePerGas: 20n }, 'reverted', /reverted on-chain/],
+for (const [name, change, status, message, invalidations] of [
+  ['Cancel', { to: account, input: '0x', value: 0n }, 'success', /cancelled on-chain/, 0],
+  ['different calldata', { input: '0x5678' }, 'success', /different transaction replaced/, 1],
+  ['different value', { value: 8n }, 'success', /different transaction replaced/, 1],
+  ['reverted different calldata', { input: '0x5678' }, 'reverted', /different transaction replaced/, 0],
+  ['reverted Speed Up', { maxFeePerGas: 20n }, 'reverted', /reverted on-chain/, 0],
 ]) {
   test(`R10: retry recovers ${name} without a successful escrow callback`, async () => {
     const f = interruptedReplacement(change, status)
-    const result = f.start(scope, async () => hash)
+    let sends = 0
+    const result = f.start(scope, async () => { sends += 1; return hash })
     const rejected = assert.rejects(result, message)
     await nextTurn()
     assert.equal(f.states.at(-1).phase, 'unverified')
+    assert.equal(f.invalidations(), 0)
     f.state.head = 21n
     f.state.offline = false
+    f.retryReceipt()
     f.retryReceipt()
     await nextTurn()
     assert.equal(f.isBusy(), false)
@@ -405,6 +418,10 @@ for (const [name, change, status, message] of [
     assert.deepEqual(f.confirmed, [])
     assert.deepEqual(f.blocks, [20n, 20n])
     assert.equal(f.state.callbacks, 0)
+    f.retryReceipt()
+    await nextTurn()
+    assert.equal(f.invalidations(), invalidations)
+    assert.equal(sends, 1)
   })
 }
 
@@ -455,7 +472,12 @@ test('lifecycle: before the first wallet await, a simultaneous call is already l
   receipt.resolve({ hash: actualHash, status: 'success' })
   assert.equal(await result, actualHash)
   assert.deepEqual(f.confirmed, [scope])
+  assert.deepEqual(f.terminal, [{
+    operationId: 1, scope, status: 'success', hash: actualHash,
+    message: 'Submit evidence transaction confirmed.',
+  }])
   assert.equal(f.states.at(-1), null)
+  assert.equal(f.invalidations(), 0)
 })
 
 test('lifecycle: user rejection releases the lock without polling for a receipt', async () => {
@@ -464,14 +486,29 @@ test('lifecycle: user rejection releases the lock without polling for a receipt'
   await assert.rejects(f.start(scope, async () => { throw rejection }), { code: 4001 })
   assert.equal(f.isBusy(), false)
   assert.equal(f.confirmed.length, 0)
+  assert.equal(f.terminal.length, 1)
+  assert.equal(f.terminal[0].status, 'failure')
+  assert.equal(f.terminal[0].error, rejection)
 })
 
-for (const status of ['reverted', 'cancelled', 'replaced']) {
-  test(`lifecycle: ${status} unlocks and skips the success callback`, async () => {
-    const f = fixture(async () => ({ hash: actualHash, status }))
+for (const [outcome, invalidations] of [
+  [{ status: 'reverted' }, 0],
+  [{ status: 'cancelled' }, 0],
+  [{ status: 'replaced', receiptStatus: 'success' }, 1],
+  [{ status: 'replaced', receiptStatus: 'reverted' }, 0],
+]) {
+  const { status, receiptStatus } = outcome
+  test(`lifecycle: ${status}${receiptStatus ? ` (${receiptStatus} receipt)` : ''} unlocks and skips the success callback`, async () => {
+    const f = fixture(async () => ({ hash: actualHash, ...outcome }))
     await assert.rejects(f.start(scope, async () => hash), new RegExp(status))
     assert.equal(f.isBusy(), false)
     assert.equal(f.confirmed.length, 0)
+    assert.equal(f.invalidations(), invalidations)
+    assert.equal(f.terminal.length, 1)
+    assert.equal(f.terminal[0].operationId, 1)
+    assert.equal(f.terminal[0].scope, scope)
+    assert.equal(f.terminal[0].status, 'failure')
+    assert.equal(f.terminal[0].hash, actualHash)
   })
 }
 
@@ -499,6 +536,79 @@ test('lifecycle: timeout and RPC failure keep the same hash; a manual check can 
   assert.equal(await result, hash)
   assert.equal(sends, 1)
   assert.deepEqual(seen, [hash, hash, hash])
+  assert.equal(f.terminal.length, 1, 'Unverified retries published a duplicate terminal outcome')
+  assert.equal(f.terminal[0].operationId, 1)
+  assert.equal(f.terminal[0].hash, hash)
   assert.equal(await f.start(scope, async () => hash), hash)
   assert.equal(f.confirmed.length, 2)
+  assert.deepEqual(f.terminal.map(({ operationId }) => operationId), [1, 2])
+})
+
+test('lifecycle: a failed receipt recovered by Check Receipt Again publishes one failure, not success', async () => {
+  let attempts = 0
+  const f = fixture(async () => {
+    attempts += 1
+    if (attempts === 1) throw new Error('RPC unavailable')
+    return { hash: actualHash, status: 'replaced', receiptStatus: 'success' }
+  })
+  const result = f.start(scope, async () => hash)
+  await nextTurn()
+  assert.equal(f.terminal.length, 0, 'Unverified receipt emitted a premature outcome')
+  f.retryReceipt()
+  await assert.rejects(result, /different transaction replaced/)
+  assert.equal(f.terminal.length, 1)
+  assert.deepEqual(f.terminal[0], {
+    operationId: 1,
+    scope,
+    status: 'failure',
+    hash: actualHash,
+    error: f.terminal[0].error,
+  })
+  assert.match(f.terminal[0].error.message, /different transaction replaced/)
+  assert.equal(f.confirmed.length, 0)
+  assert.equal(f.invalidations(), 1)
+  assert.equal(f.isBusy(), false)
+})
+
+test('lifecycle: a throwing terminal observer cannot change success or prevent confirmation callbacks', async () => {
+  const logged = []
+  const originalError = console.error
+  console.error = (message) => logged.push(message)
+  try {
+    const f = fixture(
+      async () => ({ hash: actualHash, status: 'success' }),
+      undefined,
+      () => { throw new Error('toast host failed') },
+    )
+    assert.equal(await f.start(scope, async () => hash), actualHash)
+    assert.deepEqual(f.confirmed, [scope])
+    assert.equal(f.terminal.length, 1)
+    assert.equal(f.terminal[0].status, 'success')
+    assert.equal(f.isBusy(), false)
+    assert.match(logged[0], /terminal outcome observer failed/)
+  } finally {
+    console.error = originalError
+  }
+})
+
+test('lifecycle: a throwing terminal observer does not skip different-replacement invalidation', async () => {
+  const logged = []
+  const originalError = console.error
+  console.error = (message) => logged.push(message)
+  try {
+    const f = fixture(
+      async () => ({ hash: actualHash, status: 'replaced', receiptStatus: 'success' }),
+      undefined,
+      () => { throw new Error('toast host failed') },
+    )
+    await assert.rejects(f.start(scope, async () => hash), /different transaction replaced/)
+    assert.equal(f.terminal.length, 1)
+    assert.equal(f.terminal[0].status, 'failure')
+    assert.equal(f.confirmed.length, 0)
+    assert.equal(f.invalidations(), 1)
+    assert.equal(f.isBusy(), false)
+    assert.match(logged[0], /terminal outcome observer failed/)
+  } finally {
+    console.error = originalError
+  }
 })

@@ -44,16 +44,20 @@ function MilestoneActions({
   }
 
   if (actions.length === 0) {
+    const guidance = role === 'VISITOR' ? 'Only connected, verified agreement participants can act on this milestone.'
+      : status === 'PENDING' ? 'Waiting for the freelancer to submit evidence.'
+        : status === 'SUBMITTED' ? 'Waiting for the client to review the submitted evidence.'
+          : 'Waiting for the arbiter to resolve the dispute.'
     return (
-      <p style={{ fontSize: 13, color: '#64748b' }}>
-        No actions available for this role and status.
+      <p className="field-hint">
+        {guidance}
       </p>
     )
   }
 
   return (
     <div style={{ marginTop: 16 }}>
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         Available Actions — Demo Only
       </p>
 
@@ -68,21 +72,13 @@ function MilestoneActions({
             type="button"
             disabled
             title="Requires smart contract integration"
-            style={{
-              padding: '10px 14px',
-              borderRadius: 8,
-              border: '1px solid #cbd5e1',
-              background: '#f1f5f9',
-              color: '#64748b',
-              cursor: 'not-allowed',
-            }}
           >
             {action}
           </button>
         ))}
       </div>
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
+      <p className="field-hint">
         Actions will be enabled after contract integration.
       </p>
     </div>

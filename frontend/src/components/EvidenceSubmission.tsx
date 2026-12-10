@@ -3,11 +3,10 @@ import { createWalletClient, custom } from 'viem'
 import 'viem/window'
 import { submitEscrowMilestoneEvidence } from '../contracts/escrowWrite'
 import Toast, { type ToastType } from './Toast'
-import { useEscrowTransaction } from '../hooks/useEscrowTransaction'
+import { getTransactionPhaseMessage, useEscrowTransaction } from '../hooks/useEscrowTransaction'
 import { getTransactionErrorMessage } from '../utils/transactionError'
 import { getIpfsGatewayUrl } from '../utils/ipfsGateway'
-
-
+import DashboardIcon from './DashboardIcon'
 
 const ALLOWED_MIME_TYPES = new Set([
   'text/plain',
@@ -31,9 +30,10 @@ function EvidenceSubmission({
   const [cid, setCid] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [isUploading, setIsUploading] = useState(false)
-  const { busy, isSubmitting, start, isBusy } = useEscrowTransaction('Submit evidence', agreementId, milestoneId)
+  const { busy, activePhase, start, isBusy } = useEscrowTransaction('Submit evidence', agreementId, milestoneId)
   const [message, setMessage] = useState('')
   const [transactionHash, setTransactionHash] = useState('')
+  const phaseMessage = activePhase ? getTransactionPhaseMessage(activePhase) : ''
   const fileInputRef = useRef<HTMLInputElement>(null)
   const uploadRequestRef = useRef<AbortController | null>(null)
 
@@ -57,6 +57,7 @@ async function handleUpload() {
   if (!selectedFile || uploadRequestRef.current || isUploading || isBusy()) return
 
   const file = selectedFile
+  const uploadContext = { agreementId, milestoneId }
 
   if (!ALLOWED_MIME_TYPES.has(file.type)) {
     setMessage('Unsupported file type. Use TXT, PDF, PNG, JPG, JSON, or ZIP.')
@@ -94,7 +95,7 @@ async function handleUpload() {
       const challengeResponse = await fetch('http://127.0.0.1:3001/api/pinata/challenge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address, agreementId }),
+        body: JSON.stringify({ address, ...uploadContext }),
         signal: request.signal,
       })
       if (!challengeResponse.ok) {
@@ -114,7 +115,12 @@ async function handleUpload() {
       const signedResponse = await fetch('http://127.0.0.1:3001/api/pinata/signed-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address, agreementId, nonce: challenge.nonce, signature }),
+        body: JSON.stringify({
+          address,
+          ...uploadContext,
+          nonce: challenge.nonce,
+          signature,
+        }),
         signal: request.signal,
       })
       if (!signedResponse.ok) {
@@ -207,9 +213,13 @@ async function handleUpload() {
       return
     }
 
-    const result = start((account) => submitEscrowMilestoneEvidence(agreementId, milestoneId, trimmedCid, account))
+    const successMessage = 'Evidence submitted successfully! Transaction confirmed.'
+    const result = start(
+      (account) => submitEscrowMilestoneEvidence(agreementId, milestoneId, trimmedCid, account),
+      successMessage,
+    )
     if (!result) return
-    setMessage('Preparing transaction. Confirm in MetaMask.')
+    setMessage('')
     setTransactionHash('')
 
     try {
@@ -217,11 +227,7 @@ async function handleUpload() {
       if (!hash) return
 
       setTransactionHash(hash)
-      setMessage('Evidence submitted successfully! Transaction confirmed.')
-      setToast({
-        type: 'success',
-        message: 'Evidence submitted successfully! Transaction confirmed.',
-      })
+      setMessage(successMessage)
     } catch (err) {
       console.error('Evidence submission failed:', err)
 
@@ -229,181 +235,160 @@ async function handleUpload() {
 
       setMessage(`Evidence submission failed: ${friendlyMessage}`)
 
-      setToast({
-        type: 'error',
-        message: friendlyMessage,
-      })
     }
   }
 
+  const panelTitleId = `evidence-panel-${agreementId}-${milestoneId}`
+  const fileInputId = `evidence-file-${agreementId}-${milestoneId}`
+  const fileHelpId = `${fileInputId}-help`
+  const cidInputId = `evidence-cid-${agreementId}-${milestoneId}`
+
   return (
-    <div
-      style={{
-        marginTop: 16,
-        padding: 16,
-        border: '1px solid #cbd5e1',
-        borderRadius: 8,
-      }}
-    >
-      <h4>Submit Milestone Evidence</h4>
+    <section className="panel form-panel action-panel evidence-action-panel" aria-labelledby={panelTitleId}>
+      <header className="action-panel-heading">
+        <div className="action-panel-title">
+          <span className="action-icon" aria-hidden="true"><DashboardIcon name="deposited" /></span>
+          <h4 id={panelTitleId}>Submit Milestone Evidence</h4>
+        </div>
+        <p className="field-hint">Freelancer only. Submit or update an Evidence CID.</p>
+      </header>
 
-      <p style={{ fontSize: 12, color: '#64748b' }}>
-        Freelancer only. Submit or update an Evidence CID.
-      </p>
+      <section className="action-step" aria-labelledby={`${fileInputId}-step`}>
+        <div className="action-step-heading">
+          <span className="action-step-number" aria-hidden="true">01</span>
+          <div>
+            <h5 id={`${fileInputId}-step`}>Upload to IPFS</h5>
+            <p className="field-hint">Uploading a file gives you a CID; it does not submit evidence to the Smart Contract.</p>
+          </div>
+        </div>
 
-    <div style={{ marginTop: 16, marginBottom: 16 }}>
-      <label
-        htmlFor={`evidence-file-${agreementId}-${milestoneId}`}
-        style={{ display: 'block', marginBottom: 8 }}
-      >
-        Select Evidence File
-      </label>
+        <div className="evidence-upload">
+          <div className="evidence-file-selection">
+            <label htmlFor={fileInputId}>Select Evidence File</label>
+            <input
+              ref={fileInputRef}
+              id={fileInputId}
+              type="file"
+              accept=".txt,.pdf,.png,.jpg,.jpeg,.json,.zip"
+              disabled={isUploading || busy}
+              aria-describedby={fileHelpId}
+              onChange={(event) => {
+                if (uploadRequestRef.current || isBusy()) return
 
-      <input
-        ref={fileInputRef}
-        id={`evidence-file-${agreementId}-${milestoneId}`}
-        type="file"
-        accept=".txt,.pdf,.png,.jpg,.jpeg,.json,.zip"
-        disabled={isUploading || busy}
-        onChange={(event) => {
-          if (uploadRequestRef.current || isBusy()) return
+                const file = event.target.files?.[0] ?? null
+                setCid('')
+                setTransactionHash('')
+                setToast(null)
 
-          const file = event.target.files?.[0] ?? null
-          setCid('')
-          setTransactionHash('')
-          setToast(null)
+                if (file && file.size > 10 * 1024 * 1024) {
+                  setSelectedFile(null)
+                  setMessage('File must not exceed 10 MB.')
+                  event.target.value = ''
+                  return
+                }
+                if (file && !ALLOWED_MIME_TYPES.has(file.type)) {
+                  setSelectedFile(null)
+                  setMessage('Unsupported file type. Use TXT, PDF, PNG, JPG, JSON, or ZIP.')
+                  event.target.value = ''
+                  return
+                }
 
-          if (file && file.size > 10 * 1024 * 1024) {
-            setSelectedFile(null)
-            setMessage('File must not exceed 10 MB.')
-            event.target.value = ''
-            return
-          }
-          if (file && !ALLOWED_MIME_TYPES.has(file.type)) {
-            setSelectedFile(null)
-            setMessage('Unsupported file type. Use TXT, PDF, PNG, JPG, JSON, or ZIP.')
-            event.target.value = ''
-            return
-          }
+                setSelectedFile(file)
+                setMessage('')
+              }}
+            />
+            {selectedFile && (
+              <p className="evidence-file-info">
+                Selected file: {selectedFile.name} ({(selectedFile.size / 1024).toFixed(1)} KB)
+              </p>
+            )}
+            <p id={fileHelpId} className="field-hint">Max 10 MiB. Allowed: TXT, PDF, PNG, JPG, JSON, ZIP. MetaMask signature required.</p>
+          </div>
 
-          setSelectedFile(file)
-          setMessage('')
-        }}
-      />
+          <div className="evidence-upload-actions">
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={handleUpload}
+              disabled={!selectedFile || isUploading || busy}
+            >
+              {isUploading ? 'Uploading to IPFS...' : 'Upload to IPFS'}
+            </button>
+            {isUploading && (
+              <button type="button" className="button button-outline" onClick={cancelUpload}>
+                Cancel Upload
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
 
-      {selectedFile && (
-        <p style={{ fontSize: 12, color: '#475569' }}>
-          Selected file: {selectedFile.name}
-          {' '}({(selectedFile.size / 1024).toFixed(1)} KB)
-        </p>
-      )}
+      <section className="action-step" aria-labelledby={`${cidInputId}-step`}>
+        <div className="action-step-heading">
+          <span className="action-step-number" aria-hidden="true">02</span>
+          <div>
+            <h5 id={`${cidInputId}-step`}>Submit Evidence On-Chain</h5>
+            <p className="field-hint">Use the uploaded CID or enter one manually, then submit it as a separate transaction.</p>
+          </div>
+        </div>
 
-      <button
-        type="button"
-        onClick={handleUpload}
-        disabled={!selectedFile || isUploading || busy}
-        style={{
-          display: 'block',
-          marginTop: 10,
-          padding: '10px 14px',
-        }}
-      >
-        {isUploading ? 'Uploading to IPFS...' : 'Upload to IPFS'}
-      </button>
+        <div className="action-field">
+          <label htmlFor={cidInputId}>Evidence CID</label>
+          <input
+            id={cidInputId}
+            type="text"
+            value={cid}
+            onChange={(event) => {
+              if (uploadRequestRef.current || isBusy()) return
 
-      {isUploading && (
-        <button type="button" onClick={cancelUpload}>
-          Cancel Upload
-        </button>
-      )}
-
-      <p style={{ fontSize: 12, color: '#64748b' }}>
-        Max 10 MiB. Allowed: TXT, PDF, PNG, JPG, JSON, ZIP. MetaMask signature required.
-      </p>
-    </div>
-
-      <label htmlFor={`evidence-cid-${agreementId}-${milestoneId}`}>
-        Evidence CID
-      </label>
-
-      <input
-        id={`evidence-cid-${agreementId}-${milestoneId}`}
-        type="text"
-        value={cid}
-        onChange={(e) => {
-          if (uploadRequestRef.current || isBusy()) return
-
-          setCid(e.target.value)
-          setSelectedFile(null)
-          if (fileInputRef.current) fileInputRef.current.value = ''
-          setMessage('')
-          setTransactionHash('')
-          setToast(null)
-        }}
-        placeholder="Enter IPFS CID or local test CID"
-        disabled={isUploading || busy}
-        style={{
-          display: 'block',
-          width: '100%',
-          boxSizing: 'border-box',
-          marginTop: 8,
-          padding: 10,
-          borderRadius: 8,
-          border: '1px solid #cbd5e1',
-        }}
-      />
-
-      <p style={{ fontSize: 12, color: '#64748b' }}>
-        {cidBytes} / 128 UTF-8 bytes
-      </p>
-
-      {gatewayUrl && (
-        <p style={{ marginTop: 10, marginBottom: 10 }}>
-          <a
-            href={gatewayUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              color: '#4f46e5',
-              fontSize: 13,
-              fontWeight: 600,
+              setCid(event.target.value)
+              setSelectedFile(null)
+              if (fileInputRef.current) fileInputRef.current.value = ''
+              setMessage('')
+              setTransactionHash('')
+              setToast(null)
             }}
+            placeholder="Enter IPFS CID or local test CID"
+            disabled={isUploading || busy}
+            aria-invalid={Boolean(cid) && !validCid}
+            aria-describedby={`${cidInputId}-count ${cidInputId}-error`}
+          />
+          <p id={`${cidInputId}-count`} className="field-hint">{cidBytes} / 128 UTF-8 bytes</p>
+          <p
+            id={`${cidInputId}-error`}
+            className="action-field-error"
+            role={cid && !validCid ? 'alert' : undefined}
           >
-            View Evidence on IPFS
-          </a>
-        </p>
-      )}
+            {cid && !validCid ? 'Evidence CID must be 1 to 128 UTF-8 bytes.' : ''}
+          </p>
+        </div>
 
-      <button
-        type="button"
-        onClick={handleSubmit}
-        disabled={busy || isUploading || !validCid}
-        style={{ padding: '10px 14px', marginTop: 8 }}
-      >
-        {isSubmitting
-          ? 'Submitting Evidence...'
-          : 'Submit Evidence On-Chain'}
-      </button>
+        {gatewayUrl && (
+          <p className="evidence-gateway-link">
+            <a href={gatewayUrl} target="_blank" rel="noopener noreferrer">View Evidence on IPFS</a>
+          </p>
+        )}
 
-      {message && (
-        <p role="status" style={{ overflowWrap: 'anywhere' }}>
-          {message}
-        </p>
-      )}
+        <button
+          type="button"
+          className="button button-primary action-submit-button"
+          onClick={handleSubmit}
+          disabled={busy || isUploading || !validCid}
+        >
+          {activePhase ? 'Submitting Evidence...' : 'Submit Evidence On-Chain'}
+        </button>
+      </section>
 
+      {phaseMessage
+        ? <p className="action-status" role="status">{phaseMessage}</p>
+        : message && <p className="action-status" role="status">{message}</p>}
       {transactionHash && (
-        <p style={{ overflowWrap: 'anywhere', fontSize: 12 }}>
-          <strong>Transaction Hash:</strong>{' '}
-          {transactionHash}
+        <p className="action-transaction-hash">
+          <strong>Transaction Hash:</strong> <code>{transactionHash}</code>
         </p>
       )}
-      {toast && (
-        <Toast
-          notification={toast}
-          onClose={() => setToast(null)}
-        />
-      )}
-    </div>
+      {toast && <Toast notification={toast} onClose={() => setToast(null)} />}
+    </section>
   )
 }
 

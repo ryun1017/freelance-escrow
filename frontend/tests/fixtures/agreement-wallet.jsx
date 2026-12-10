@@ -1,5 +1,6 @@
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '../../src/index.css'
 import App from '../../src/App'
 import AgreementDetail from '../../src/pages/AgreementDetail'
 import { EscrowTransactionsContext } from '../../src/hooks/useEscrowTransaction'
@@ -73,6 +74,7 @@ class MockProvider {
 function agreement(title, id = 1, status = 'PENDING') {
   return {
     id, title, client, freelancer, arbiter, status: 'ACTIVE',
+    depositedWei: 2n * 10n ** 18n, releasedWei: status === 'PAID' ? 10n ** 18n : 0n, refundedWei: 0n,
     totalDepositedEth: '2', totalReleasedEth: status === 'PAID' ? '1' : '0', totalRefundedEth: '0',
     milestones: [{
       id: 0, title: 'Proof of work', status, amountEth: '1', disputeReason: '',
@@ -83,7 +85,7 @@ function agreement(title, id = 1, status = 'PENDING') {
 
 function dashboardAgreement(releasedWei) {
   return {
-    id: 1, title: 'Dashboard Agreement', freelancer, depositedWei: 2n * 10n ** 18n,
+    id: 1, title: 'Dashboard Agreement', client, freelancer, arbiter, depositedWei: 2n * 10n ** 18n,
     releasedWei, refundedWei: 0n, totalMilestones: 1, completedMilestones: 0, status: 'ACTIVE',
   }
 }
@@ -135,20 +137,33 @@ async function runScenario({ name, run }) {
     </EscrowTransactionsContext>,
   )
   const expectWallet = (account, chainName, enabled) => {
-    const wallet = container.querySelector('main > section')
-    check(wallet?.textContent.includes(account), `Wallet did not show expected account ${account}`)
+    const wallet = container.querySelector('[role="group"][aria-label="Wallet Information"]')
+    const address = wallet?.querySelector('.wallet-address code')
+    check(address?.title === account && address.textContent === `${account.slice(0, 6)}…${account.slice(-4)}`,
+      `Wallet did not show expected account ${account}`)
     check(wallet.textContent.includes(chainName), `Wallet did not show expected network ${chainName}`)
     check(button('Create Agreement').disabled === !enabled, 'Security Mode did not match wallet context')
   }
   const expectDisconnected = () => {
-    check(!text().includes('Wallet Information'), 'A disconnected wallet displayed account data')
+    const wallet = container.querySelector('[role="group"][aria-label="Wallet Information"]')
+    check(wallet?.textContent.includes('Wallet disconnected') && !wallet.querySelector('.wallet-address, .wallet-network-name'),
+      'A disconnected wallet displayed account or network data')
+    check(text().includes('Wallet not connected') && !text().includes('Switch MetaMask to Hardhat Local'),
+      'A disconnected wallet was given wrong-network instructions')
     check(button('Create Agreement').disabled, 'Disconnected wallet allowed writes')
+  }
+  const expectChecking = () => {
+    const wallet = container.querySelector('[role="group"][aria-label="Wallet Information"]')
+    check(wallet?.textContent.includes('Verifying wallet') && !wallet.querySelector('.wallet-address, .wallet-network-name'),
+      'An unverified wallet displayed stale account or network data')
+    check(text().includes('Verifying wallet connection and network') && button('Create Agreement').disabled,
+      'Wallet verification did not keep writes gated')
   }
 
   try {
     await run({
       container, provider, reads, rpc, update, render, unmount, text, click, button, detail,
-      expectWallet, expectDisconnected,
+      expectWallet, expectDisconnected, expectChecking,
       app: (strict = false) => render(strict ? <StrictMode><App /></StrictMode> : <App />),
       resolve: (read, data) => update(() => read.resolve(data)),
       reject: (read, message) => update(() => read.reject(new Error(message))),
@@ -204,9 +219,71 @@ for (const [name, context, newId] of [
     await resolve(reads[1], agreement('New context', newId))
     check(text().includes('New context'), 'The new context never rendered')
     if (name === 'account') check(text().includes('Connected Wallet Role: CLIENT'), 'Role stayed stale')
-    if (name === 'network') check(text().includes('Connected Wallet Role: VISITOR'), 'Wrong network retained a role')
+    if (name === 'network') check(text().includes('Wallet Status: WRONG NETWORK'), 'Wrong network retained a role')
   })
 }
+
+scenario('agreement: pending and failed refresh never expose stale payment actions', async ({
+  detail, reads, resolve, reject, text, container,
+}) => {
+  const approveButton = () => [...container.querySelectorAll('button')]
+    .find((button) => button.textContent === 'Approve & Pay On-Chain')
+  const approveEnabled = () => {
+    const button = approveButton()
+    return Boolean(button && !button.disabled && !button.closest('[inert]'))
+  }
+
+  await detail({ connectedAccount: client })
+  await resolve(reads[0], agreement('Previously verified agreement', 1, 'SUBMITTED'))
+  check(approveEnabled(), 'Verified submitted milestone must allow client approval')
+
+  await detail({ connectedAccount: client, refreshVersion: 1 })
+  check(approveButton() && !approveEnabled() && text().includes('read-only mode'),
+    'Pending refresh removed the payment form or exposed the previous payment action')
+
+  await reject(reads[1], 'RPC temporarily unavailable')
+  check(text().includes('Blockchain error: RPC temporarily unavailable') &&
+    text().includes('read-only mode') && approveButton() && !approveEnabled(),
+  'Failed refresh removed the payment form or left its action available')
+
+  await detail({ connectedAccount: client, refreshVersion: 2 })
+  check(approveButton() && !approveEnabled(),
+    'Retry removed the payment form or re-enabled payment before blockchain verification')
+  await resolve(reads[2], agreement('Freshly verified agreement', 1, 'SUBMITTED'))
+  check(approveEnabled() && !text().includes('read-only mode'),
+    'Verified retry did not restore permitted payment action')
+})
+
+scenario('agreement: empty RPC Error message keeps stale actions locked until a verified refresh', async ({
+  detail, reads, resolve, reject, text, container,
+}) => {
+  const approveButton = () => [...container.querySelectorAll('button')]
+    .find((button) => button.textContent === 'Approve & Pay On-Chain')
+  const canApprove = () => {
+    const button = approveButton()
+    return Boolean(button && !button.disabled && !button.closest('[inert]'))
+  }
+
+  await detail({ connectedAccount: client })
+  await resolve(reads[0], agreement('Verified agreement', 1, 'SUBMITTED'))
+  check(canApprove(), 'A verified submitted milestone should allow client approval')
+
+  await detail({ connectedAccount: client, refreshVersion: 1 })
+  check(approveButton() && !canApprove(), 'Pending refresh enabled a stale payment action')
+
+  // The mock helper rejects with new Error(''), which has an empty message.
+  await reject(reads[1], '')
+  check(approveButton() && !canApprove() &&
+    text().includes('Blockchain error: Failed to load Agreement Detail.') &&
+    text().includes('read-only mode'),
+  'An empty Error.message re-enabled a stale payment action or hid the read failure')
+
+  await detail({ connectedAccount: client, refreshVersion: 2 })
+  check(approveButton() && !canApprove(), 'Pending retry enabled a stale payment action')
+  await resolve(reads[2], agreement('Reverified agreement', 1, 'SUBMITTED'))
+  check(canApprove() && !text().includes('read-only mode') && !text().includes('Blockchain error:'),
+    'A successful retry failed to restore verified payment actions')
+})
 
 scenario('agreement: completion after unmount cannot mount a timeline or render old data', async ({ detail, reads, resolve, unmount, rpc, text }) => {
   let timelineReads = 0
@@ -241,7 +318,7 @@ scenario('agreement: confirmed transaction refreshes Detail, Dashboard, Balance 
   await resolve(timelines[0], [])
   await resolve(reads[1], agreement('Agreement after confirmation', 1, 'PAID'))
   check(text().includes('Agreement after confirmation') && text().includes('demo-evidence-after-confirmation'), 'Detail did not update')
-  check(text().includes('timeline-after-confirmation'), 'New timeline was overwritten or hidden')
+  check(container.querySelector('.detail-event code')?.title === 'timeline-after-confirmation', 'New timeline was overwritten or hidden')
   await click('Back to Dashboard')
   const bar = container.querySelector('.escrow-balance-track')
   check(bar?.getAttribute('aria-label') === 'Locked 1 ETH, Released 1 ETH, Refunded 0 ETH', 'Refreshed wei did not reach Balance Bar')
@@ -256,6 +333,32 @@ scenario('wallet: overlapping refreshes publish only the latest snapshot', async
   await resolve(second, localChain)
   await resolve(first, '0x1')
   expectWallet(arbiter, 'Anvil / Hardhat Local', true)
+})
+
+scenario('wallet: pending verification does not claim a disconnected or connected state', async ({
+  app, provider, resolve, expectChecking, expectWallet,
+}) => {
+  const accounts = provider.hold('eth_accounts')
+  await app()
+  expectChecking()
+  await resolve(accounts, [client])
+  expectWallet(client, 'Anvil / Hardhat Local', true)
+})
+
+scenario('wallet: failed verification is distinct from disconnect and wrong network', async ({
+  app, provider, update, expectChecking, container, button,
+}) => {
+  const chain = provider.hold('eth_chainId')
+  await app()
+  expectChecking()
+  await update(() => chain.reject(new Error('Network read failed')))
+  const wallet = container.querySelector('[role="group"][aria-label="Wallet Information"]')
+  check(wallet.textContent.includes('Wallet unverified') &&
+    !wallet.querySelector('.wallet-address, .wallet-network-name') &&
+    container.textContent.includes('Wallet status could not be verified') &&
+    !container.textContent.includes('Switch MetaMask to Hardhat Local') &&
+    button('Create Agreement').disabled,
+  'A failed wallet read was misrepresented as disconnected, connected or on a wrong network')
 })
 
 scenario('wallet: accountsChanged supersedes a pending eth_accounts result', async ({ app, provider, update, resolve, expectWallet }) => {
@@ -293,7 +396,7 @@ scenario('wallet: an empty account event clears state and invalidates older read
 })
 
 scenario('wallet: account and chain changes between awaits never publish a mixed snapshot', async ({
-  app, provider, update, resolve, expectDisconnected, expectWallet,
+  app, provider, update, resolve, expectChecking, expectWallet,
 }) => {
   const staleChain = provider.hold('eth_chainId')
   await app()
@@ -303,7 +406,7 @@ scenario('wallet: account and chain changes between awaits never publish a mixed
   await update(() => provider.emit('accountsChanged', [client]))
   await resolve(staleChain, localChain)
   await resolve(staleAccounts, [freelancer])
-  expectDisconnected()
+  expectChecking()
   await resolve(newChain, '0x1')
   expectWallet(client, 'Ethereum Mainnet', false)
 })
@@ -316,7 +419,7 @@ scenario('wallet: wrong network blocks detail actions; returning restores the de
   await click('View Details')
   await update(() => provider.emit('chainChanged', '0x1'))
   expectWallet(freelancer, 'Ethereum Mainnet', false)
-  check(text().includes('Agreement transactions are disabled.'), 'Wrong network kept detail actions enabled')
+  check(text().includes('Connected wallet is on the wrong network'), 'Wrong network kept detail actions enabled')
   await update(() => provider.emit('chainChanged', localChain))
   expectWallet(freelancer, 'Anvil / Hardhat Local', true)
   await resolve(reads[1], agreement('Restored local detail'))
@@ -327,24 +430,34 @@ scenario('wallet: wrong network blocks detail actions; returning restores the de
 for (const [label, chain, network, allowed] of [
   ['local chain', '0x7a69', 'Anvil / Hardhat Local', true],
   ['wrong chain', '0x1', 'Ethereum Mainnet', false],
-  ['partially parseable chain', '0x7a69oops', 'Not connected', false],
-  ['empty chain', '', 'Not connected', false],
-  ['malformed hex chain', '7a69', 'Not connected', false],
-  ['leading zero', '0x07a69', 'Not connected', false],
-  ['unsafe integer', '0x20000000000000', 'Not connected', false],
+  ['partially parseable chain', '0x7a69oops', 'Unknown network', false],
+  ['empty chain', '', 'Unknown network', false],
+  ['malformed hex chain', '7a69', 'Unknown network', false],
+  ['leading zero', '0x07a69', 'Unknown network', false],
+  ['unsafe integer', '0x20000000000000', 'Unknown network', false],
 ]) {
-  scenario(`R12: provider RPC ${label} has the correct write gate`, async ({ app, provider, expectWallet }) => {
+  scenario(`R12: provider RPC ${label} has the correct write gate`, async ({ app, provider, container, expectWallet }) => {
     provider.chain = chain
     await app()
     expectWallet(freelancer, network, allowed)
+    if (!allowed && network === 'Unknown network') {
+      check(container.querySelector('.wallet-network .status-badge').textContent === 'Network unverified' &&
+        container.textContent.includes('Wallet network could not be verified') &&
+        !container.textContent.includes('Switch MetaMask to Hardhat Local'),
+      'An unknown network was presented as a verified wrong network')
+    }
   })
 }
 
-scenario('R12: malformed chainChanged closes the write gate until a valid event arrives', async ({ app, provider, update, expectWallet }) => {
+scenario('R12: malformed chainChanged closes the write gate until a valid event arrives', async ({
+  app, provider, update, expectWallet, container,
+}) => {
   await app()
   expectWallet(freelancer, 'Anvil / Hardhat Local', true)
   await update(() => provider.emit('chainChanged', '0x7a69oops'))
-  expectWallet(freelancer, 'Not connected', false)
+  expectWallet(freelancer, 'Unknown network', false)
+  check(!container.textContent.includes('Switch MetaMask to Hardhat Local'),
+    'An unknown chain was presented as a known wrong network')
   await update(() => provider.emit('chainChanged', localChain))
   expectWallet(freelancer, 'Anvil / Hardhat Local', true)
 })
@@ -400,6 +513,147 @@ scenario('wallet: React StrictMode never duplicates listeners or publishes the f
   check(!provider.calls.includes('eth_requestAccounts'), 'StrictMode opened a wallet prompt')
   await unmount()
   check([...provider.listeners.values()].every((listeners) => listeners.size === 0), 'Final cleanup leaked listeners')
+})
+
+scenario('shell: wallet copy uses the full account and provides success or manual fallback', async ({
+  app, container, provider, update, text,
+}) => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  let copied
+  let unavailable = false
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { async writeText(account) {
+      if (unavailable) throw new Error('Clipboard unavailable in the fixture')
+      copied = account
+    } },
+  })
+  try {
+    await app()
+    const copy = () => container.querySelector('button[aria-label="Copy wallet address"]')
+    await update(() => copy().click())
+    check(copied === freelancer && text().includes('Address copied'), 'Copy used a shortened address or omitted feedback')
+    await update(() => provider.emit('accountsChanged', [client]))
+    check(!text().includes('Address copied'), 'Copy feedback leaked into a different account')
+    unavailable = true
+    await update(() => copy().click())
+    check(text().includes(`Copy manually: ${client}`), 'An unavailable clipboard left no way to copy the full address')
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original)
+    else delete navigator.clipboard
+  }
+})
+
+scenario('detail: precise escrow, copy and You marker follow the verified participant context', async ({
+  detail, reads, resolve, container, update, text,
+}) => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  let copied
+  let unavailable = false
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    async writeText(address) {
+      if (unavailable) throw new Error('Clipboard unavailable in fixture')
+      copied = address
+    },
+  } })
+  const depositedWei = 9007199254740993123456789012345678n
+  const data = { ...agreement('Escrow precision', 1, 'PAID'), status: 'COMPLETED', depositedWei,
+    releasedWei: depositedWei - 2n, refundedWei: 1n }
+  const markedRole = () => container.querySelector('.detail-participant dt:has(.status-badge)')?.textContent.trim()
+  const copy = (role) => update(() => container.querySelector(`button[aria-label="Copy ${role} address"]`).click())
+  try {
+    await detail()
+    await resolve(reads[0], data)
+    const values = [...container.querySelectorAll('.detail-payment dd')].map((value) => value.textContent)
+    check(values.join('|') === '9007199254740993.123456789012345678 ETH|9007199254740993.123456789012345676 ETH|0.000000000000000001 ETH|0.000000000000000001 ETH',
+      'Payment Overview changed exact wei values')
+    check(container.querySelector('.detail-balance .escrow-balance-track').getAttribute('aria-label').includes('Locked 0.000000000000000001 ETH'),
+      'Balance Bar and Payment Overview disagree')
+    check(markedRole() === 'Freelancer You', 'Initial participant marker is incorrect')
+    await copy('Arbiter')
+    check(copied === arbiter && text().includes('Copied to clipboard'), 'Copy did not use the full participant address')
+    unavailable = true
+    await copy('Client')
+    check(text().includes(`Copy manually: ${client}`), 'Copy fallback did not expose the full address')
+    await detail({ connectedAccount: client })
+    check(!container.querySelector('.detail-participants'), 'Account switch displayed stale participant details')
+    await resolve(reads[1], data)
+    check(markedRole() === 'Client You' && !text().includes('Copied to clipboard'), 'Participant marker or feedback was stale')
+    await detail({ connectedAccount: client, connectedChainId: 1 })
+    await resolve(reads[2], data)
+    check(!markedRole() && text().includes('Wallet Status: WRONG NETWORK') && text().includes('Connected wallet is on the wrong network'),
+      'Wrong network kept a participant role')
+    await detail({ connectedAccount: null })
+    await resolve(reads[3], data)
+    check(!markedRole() && text().includes('Wallet Status: NOT CONNECTED') &&
+      text().includes('Wallet not connected. Connect MetaMask to identify your role.'),
+    'Disconnected context kept a participant role')
+    const visitor = `0x${'4'.repeat(40)}`
+    await detail({ connectedAccount: visitor, connectedChainId: 31337 })
+    await resolve(reads[4], data)
+    check(text().includes('Connected Wallet Role: VISITOR') &&
+      text().includes('Connected wallet is not a participant in this agreement.'),
+    'A verified non-participant was not identified as a visitor')
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original)
+    else delete navigator.clipboard
+  }
+})
+
+scenario('detail: timeline preserves event order and ko-KR date, with loading, retry and full hash copy', async ({
+  detail, reads, resolve, reject, container, rpc, click, update, text,
+}) => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  let copied
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(value) { copied = value } } })
+  const timelineReads = []
+  rpc.timeline = () => {
+    const read = deferred()
+    timelineReads.push(read)
+    return read.promise
+  }
+  const firstHash = '0x' + 'a'.repeat(64)
+  const timestamp = 1765000000
+  try {
+    await detail()
+    check(text().includes('Loading Agreement from blockchain'), 'Missing agreement loading state')
+    await resolve(reads[0], agreement('Timeline test'))
+    check(text().includes('Loading blockchain events...') && container.querySelector('.detail-timeline-header button').disabled,
+      'Timeline loading state or refresh guard missing')
+    await reject(timelineReads[0], 'Timeline RPC unavailable')
+    check(text().includes('Failed to load timeline: Timeline RPC unavailable'), 'Timeline read error was hidden')
+    await click('Refresh Timeline')
+    await resolve(timelineReads[1], [])
+    check(text().includes('No blockchain events found for this agreement.'), 'Missing timeline empty state')
+    await click('Refresh Timeline')
+    await resolve(timelineReads[2], [
+      { eventName: 'EscrowCreated', milestoneId: null, transactionHash: firstHash, blockNumber: 12n, logIndex: 1, timestamp },
+      { eventName: 'Deposited', milestoneId: null, transactionHash: firstHash, blockNumber: 12n, logIndex: 2, timestamp },
+      { eventName: 'DisputeRaised', milestoneId: 1, transactionHash: '0x' + 'b'.repeat(64), blockNumber: 13n, logIndex: 0, timestamp: timestamp + 2 },
+    ])
+    const events = [...container.querySelectorAll('.detail-event')]
+    check(events.map((event) => event.querySelector('h4').textContent).join('|') === 'Agreement Created|ETH Deposited|Dispute Raised',
+      'Timeline changed block and log order')
+    check(events[0].querySelector('time').textContent === new Date(timestamp * 1000).toLocaleString('ko-KR') &&
+      events[2].textContent.includes('Milestone #2'), 'Timeline lost ko-KR or milestone context')
+    const displayed = events[0].querySelector('code')
+    check(displayed.title === firstHash && displayed.textContent.length < firstHash.length, 'Timeline did not shorten the displayed hash')
+    await update(() => events[0].querySelector('button[aria-label="Copy transaction hash"]').click())
+    check(copied === firstHash && events[0].textContent.includes('Copied to clipboard') && !events[0].querySelector('a'),
+      'Timeline did not copy the full hash or introduced an explorer link')
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original)
+    else delete navigator.clipboard
+  }
+})
+
+scenario('detail: empty and failed agreement reads have separate states', async ({ detail, reads, resolve, reject, text }) => {
+  await detail()
+  await reject(reads[0], 'Cannot read agreement')
+  check(text().includes('Blockchain error: Cannot read agreement') && !text().includes('Agreement not found.'), 'Read failure was replaced by an empty state')
+  await detail({ agreementId: 2 })
+  await resolve(reads[1], null)
+  check(text().includes('Agreement not found.') && !text().includes('Cannot read agreement'), 'Empty result retained a previous error')
 })
 
 async function run() {
