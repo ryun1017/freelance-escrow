@@ -1,0 +1,64 @@
+
+.escrow-balance {
+  margin-block: var(--space-4);
+}
+
+.escrow-balance h4 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.escrow-balance-track {
+  display: flex;
+  width: 100%;
+  height: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+}
+
+.escrow-balance-segment {
+  height: 100%;
+}
+
+.escrow-balance-locked {
+  background: var(--color-primary);
+}
+
+.escrow-balance-released {
+  background: var(--color-success);
+}
+
+.escrow-balance-refunded {
+  background: var(--color-warning);
+}
+
+.escrow-balance-legend {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.escrow-balance-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 2fr);
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.escrow-balance-item strong {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.escrow-balance-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
